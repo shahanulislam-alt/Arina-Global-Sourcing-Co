@@ -1,0 +1,597 @@
+import React, { useState, useEffect } from 'react';
+import { clearSessionSecret, getSessionSecret, setSessionSecret } from '../../services/sessionSecrets';
+import {
+  X,
+  ExternalLink,
+  Copy,
+  Check,
+  Key,
+  Sparkles,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Info,
+  Layers,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Trash2,
+  FileText,
+  ClipboardPaste,
+} from 'lucide-react';
+import { providerService } from '../../services/providerService';
+import { presentationSynthesisService } from '../../services/presentationSynthesisService';
+import { BuyerProductSlideData } from '../../data/productSlidesData';
+import {
+  editorialDeckService,
+  ExtendedBuyerPresentationDeck,
+} from '../../services/editorialDeckService';
+
+interface ChatGptConnectionModalProps {
+  isOpen: boolean;
+  allowTest?: boolean;
+  onClose: () => void;
+  prompt: string;
+  onPromptChange?: (newPrompt: string) => void;
+  season: string;
+  department: string;
+  category: string;
+  styleQuality: string;
+  buyerName?: string;
+  targetMarket?: string;
+  departmentScope?: string;
+  targetSlideCount?: number;
+  preferredMaterials?: string;
+  preferredColors?: string;
+  fitPreference?: string;
+  onOpenAiKeyUpdated?: (isConnected: boolean) => void;
+  onApplyCustomSlides?: (slides: BuyerProductSlideData[]) => void;
+  onApplyEditorialDeck?: (deck: ExtendedBuyerPresentationDeck) => void;
+}
+
+export const ChatGptConnectionModal: React.FC<ChatGptConnectionModalProps> = ({
+  isOpen,
+  allowTest = true,
+  onClose,
+  prompt,
+  onPromptChange,
+  season,
+  department,
+  category,
+  styleQuality,
+  buyerName,
+  targetMarket = 'UK & EU',
+  departmentScope = 'Menswear + Ladieswear',
+  targetSlideCount = 20,
+  preferredMaterials,
+  preferredColors,
+  fitPreference,
+  onOpenAiKeyUpdated,
+  onApplyCustomSlides,
+  onApplyEditorialDeck,
+}) => {
+  const [activeTab, setActiveTab] = useState<'web-chatgpt' | 'paste-output' | 'api-key'>('web-chatgpt');
+  const [copied, setCopied] = useState<boolean>(false);
+  const [customPrompt, setCustomPrompt] = useState<string>(prompt || '');
+
+  // Paste ChatGPT output state
+  const [chatGptOutput, setChatGptOutput] = useState<string>('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pasteSuccess, setPasteSuccess] = useState<boolean>(false);
+
+  // OpenAI API Key state
+  const [apiKey, setApiKey] = useState<string>('');
+  const [showKey, setShowKey] = useState<boolean>(false);
+  const [isTesting, setIsTesting] = useState<boolean>(false);
+  const [testResult, setTestResult] = useState<{
+    success?: boolean;
+    message?: string;
+    latencyMs?: number;
+  } | null>(null);
+  const [isSaved, setIsSaved] = useState<boolean>(false);
+
+  const getDeckParams = () => ({
+    buyerName: buyerName || department || 'Buyer Prospect',
+    season,
+    targetMarket,
+    productCategory: category,
+    priceTier: (styleQuality as any) || 'Mid-Market / Elevated',
+    department: departmentScope,
+    targetSlideCount,
+    preferredMaterials,
+    preferredColors,
+    fitPreference,
+    prompt,
+  });
+
+  useEffect(() => {
+    if (isOpen) {
+      setCustomPrompt(
+        prompt?.trim()
+          ? prompt
+          : editorialDeckService.buildWebLlmEditorialPrompt(getDeckParams())
+      );
+      const savedKey = getSessionSecret('secure_openai_api_key');
+      setApiKey(savedKey);
+      setIsSaved(Boolean(savedKey.trim()));
+      setTestResult(null);
+      setPasteError(null);
+      setPasteSuccess(false);
+    }
+  }, [isOpen, prompt]);
+
+  if (!isOpen) return null;
+
+  const handlePromptEdit = (val: string) => {
+    setCustomPrompt(val);
+    if (onPromptChange && !val.includes('"commercialStyles"')) {
+      onPromptChange(val);
+    }
+  };
+
+  const handleLoadStructuredPrompt = () => {
+    const built = editorialDeckService.buildWebLlmEditorialPrompt(getDeckParams());
+    setCustomPrompt(built);
+  };
+
+  const chatGptWebUrl = customPrompt.trim()
+    ? `https://chatgpt.com/?q=${encodeURIComponent(customPrompt.trim())}`
+    : 'https://chatgpt.com/';
+
+  const handleCopyPrompt = async () => {
+    if (!customPrompt.trim()) return;
+    try {
+      await navigator.clipboard.writeText(customPrompt.trim());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleOpenGeminiWeb = async () => {
+    if (customPrompt.trim()) {
+      try {
+        await navigator.clipboard.writeText(customPrompt.trim());
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } catch {
+        // clipboard may be blocked in automated runs
+      }
+    }
+    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+  };
+
+  const handleApplyPastedOutput = () => {
+    setPasteError(null);
+    if (!chatGptOutput.trim()) {
+      setPasteError('Please paste the JSON or styles generated by ChatGPT or Gemini.');
+      return;
+    }
+
+    try {
+      if (onApplyEditorialDeck) {
+        const editorialDeck = editorialDeckService.parseWebLlmEditorialResponse(
+          chatGptOutput,
+          getDeckParams()
+        );
+        onApplyEditorialDeck(editorialDeck);
+        setPasteSuccess(true);
+        setTimeout(() => {
+          onClose();
+        }, 700);
+        return;
+      }
+
+      const parsed = presentationSynthesisService.parseChatGptJson(chatGptOutput);
+      if (parsed) {
+        const slides = presentationSynthesisService.convertPayloadToSlides(parsed, season, department);
+        if (slides.length > 0 && onApplyCustomSlides) {
+          onApplyCustomSlides(slides);
+          setPasteSuccess(true);
+          setTimeout(() => {
+            onClose();
+          }, 800);
+          return;
+        }
+      }
+
+      const slides = presentationSynthesisService.synthesizeCollectionFromPrompt(
+        chatGptOutput,
+        season,
+        department,
+        category,
+        targetSlideCount
+      );
+
+      if (slides.length > 0 && onApplyCustomSlides) {
+        onApplyCustomSlides(slides);
+        setPasteSuccess(true);
+        setTimeout(() => {
+          onClose();
+        }, 800);
+      } else {
+        setPasteError('Could not parse styles from the pasted text. Please verify formatting.');
+      }
+    } catch (err: any) {
+      setPasteError(err?.message || 'Error processing pasted ChatGPT / Gemini response.');
+    }
+  };
+
+  const handleSaveAndTestKey = async () => {
+    const trimmed = apiKey.trim();
+    if (!trimmed) {
+      setTestResult({
+        success: false,
+        message: 'Please paste your OpenAI API Key (starts with sk-...).',
+      });
+      return;
+    }
+
+    setIsTesting(true);
+    setTestResult(null);
+
+    const result = await providerService.testOpenAiConnection(trimmed);
+    setIsTesting(false);
+    setTestResult(result);
+
+    if (result.success) {
+      setSessionSecret('secure_openai_api_key', trimmed);
+      setIsSaved(true);
+      if (onOpenAiKeyUpdated) onOpenAiKeyUpdated(true);
+    }
+  };
+
+  const handleRemoveKey = () => {
+    clearSessionSecret('secure_openai_api_key');
+    setApiKey('');
+    setIsSaved(false);
+    setTestResult(null);
+    if (onOpenAiKeyUpdated) onOpenAiKeyUpdated(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in">
+      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+        {/* Header with Logo */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-[#0f284e] text-white shrink-0">
+          <div className="flex items-center gap-3">
+            <img
+              src="/assets/aistudio/Arina_Global_Sourcing_Emblem_8679e497.png"
+              alt="Arina Global Emblem"
+              className="h-10 w-10 object-contain rounded-lg bg-white/10 p-0.5 border border-white/20"
+            />
+            <div>
+              <h2 className="text-base font-bold tracking-tight">Web AI Sync (ChatGPT & Gemini)</h2>
+              <p className="text-[11px] text-teal-100/80">
+                Arina Global Sourcing Co. • {targetSlideCount}-Slide Buyer Proposal Bridge
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Tab Switcher */}
+        <div className="flex border-b border-slate-200 bg-slate-50 px-6 pt-3 gap-3 shrink-0 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('web-chatgpt')}
+            className={`pb-3 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'web-chatgpt'
+                ? 'border-[#0f284e] text-[#0f284e]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-teal-600" />
+            <span>1. ChatGPT / Gemini Web Prompt</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('paste-output')}
+            className={`pb-3 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'paste-output'
+                ? 'border-[#0f284e] text-[#0f284e]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ClipboardPaste className="h-3.5 w-3.5 text-teal-600" />
+            <span>2. Paste AI Output ({targetSlideCount}-Slide Deck)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('api-key')}
+            className={`pb-3 text-xs font-bold border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'api-key'
+                ? 'border-[#0f284e] text-[#0f284e]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Key className="h-3.5 w-3.5 text-teal-600" />
+            <span>3. In-App OpenAI API Key</span>
+            {isSaved && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" title="Connected" />
+            )}
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 overflow-y-auto space-y-5">
+          {activeTab === 'web-chatgpt' && (
+            <div className="space-y-4">
+              {/* How it works info */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#0f284e] font-bold">
+                  <Info className="h-4 w-4 text-teal-600 shrink-0" />
+                  <span>Use Your ChatGPT Plus or Gemini Web Account (No Extra API Fee)</span>
+                </div>
+                <p className="text-slate-600 leading-relaxed text-[11px]">
+                  Load the <strong>{targetSlideCount}-Slide Research Prompt</strong> below (pre-filled with your chosen buyer, market, season, and brief), run it in your ChatGPT or Gemini account, then paste the reply in Tab 2 to populate all {targetSlideCount} editorial slides.
+                </p>
+              </div>
+
+              {/* Custom Prompt Textarea */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Your Prompt for ChatGPT or Gemini Web:
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleLoadStructuredPrompt}
+                    className="text-[11px] font-bold text-teal-700 hover:text-teal-900 underline"
+                  >
+                    Load {targetSlideCount}-Slide Editorial JSON Prompt
+                  </button>
+                </div>
+                <textarea
+                  value={customPrompt}
+                  onChange={(e) => handlePromptEdit(e.target.value)}
+                  rows={6}
+                  placeholder="Type your custom prompt here or click 'Load Editorial JSON Prompt' above..."
+                  className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-500 font-sans"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                <a
+                  href={chatGptWebUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2.5 rounded-xl bg-[#0f284e] hover:bg-[#18396e] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-98"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-teal-400" />
+                  <span>Open in ChatGPT</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleOpenGeminiWeb}
+                  className="px-3.5 py-2.5 rounded-xl bg-[#163b30] hover:bg-[#1e4d3f] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-98"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#b5d66b]" />
+                  <span>Copy & Open Gemini Web</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyPrompt}
+                  disabled={!customPrompt.trim()}
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-98 disabled:opacity-50"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <span className="text-emerald-700">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-slate-500" />
+                      <span>Copy Prompt</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Workflow Steps */}
+              <div className="border border-slate-100 rounded-xl p-3 bg-teal-50/40 text-[11px] text-teal-900 space-y-1">
+                <div className="font-bold text-xs text-[#0f284e] flex items-center gap-1.5 mb-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-teal-600" />
+                  <span>Workflow:</span>
+                </div>
+                <div className="pl-5 space-y-1 text-slate-600">
+                  <p>1. Send the prompt inside <code>chatgpt.com</code> or <code>gemini.google.com</code> (copied automatically when opening Gemini).</p>
+                  <p>2. Copy the LLM output and paste it into Tab <strong>“2. Paste AI Output ({targetSlideCount}-Slide Deck)”</strong> above.</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'paste-output' && (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#0f284e] font-bold">
+                  <ClipboardPaste className="h-4 w-4 text-teal-600 shrink-0" />
+                  <span>Instant {targetSlideCount}-Slide Presentation from ChatGPT or Gemini Web</span>
+                </div>
+                <p className="text-slate-600 leading-relaxed text-[11px]">
+                  Paste the full response generated on <code>chatgpt.com</code> or <code>gemini.google.com</code> (JSON block or plain text list) to populate all {targetSlideCount} editorial slides, colour stories, division intros, style cards, and development plan.
+                </p>
+              </div>
+
+              {pasteError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+                  <span>{pasteError}</span>
+                </div>
+              )}
+
+              {pasteSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span className="font-bold">Presentation generated successfully! Loading slides...</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  Paste ChatGPT or Gemini Web Response (JSON or Text):
+                </label>
+                <textarea
+                  value={chatGptOutput}
+                  onChange={(e) => setChatGptOutput(e.target.value)}
+                  rows={8}
+                  placeholder="Paste the JSON code block or style list from chatgpt.com or gemini.google.com here..."
+                  className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-500"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleApplyPastedOutput}
+                disabled={!chatGptOutput.trim()}
+                className="w-full py-3 px-4 rounded-xl bg-[#0f284e] hover:bg-[#18396e] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-98 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4 text-teal-400" />
+                <span>Import & Build {targetSlideCount}-Slide Editorial Deck</span>
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'api-key' && (
+            <div className="space-y-4">
+              {/* API Key Instructions */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-700 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#0f284e] font-bold">
+                  <Key className="h-4 w-4 text-teal-600 shrink-0" />
+                  <span>Automated In-App Generation with OpenAI (GPT-4o)</span>
+                </div>
+                <p className="text-slate-600 text-[11px] leading-relaxed">
+                  Enter your OpenAI API Key to allow the <strong>“Create presentation”</strong> button to synthesize styles automatically using <code>gpt-4o</code> without leaving this page.
+                </p>
+                <div className="text-[10px] text-slate-500 pt-1">
+                  Obtain your key from{' '}
+                  <a
+                    href="https://platform.openai.com/api-keys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-teal-600 underline font-semibold"
+                  >
+                    platform.openai.com/api-keys
+                  </a>
+                  . Keys are stored locally in your browser’s secure vault.
+                </div>
+              </div>
+
+              {/* Key Input */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-800">
+                    OpenAI API Key
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowKey(!showKey)}
+                    className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1"
+                  >
+                    {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    <span>{showKey ? 'Hide' : 'Show'}</span>
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    placeholder="sk-proj-..."
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 font-mono placeholder:text-slate-400 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-500"
+                  />
+                </div>
+              </div>
+
+              {/* Test Result Message */}
+              {testResult && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center gap-2.5 ${
+                    testResult.success
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {testResult.success ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+                  )}
+                  <span className="text-[11px] font-medium">{testResult.message}</span>
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="flex items-center justify-between pt-2">
+                {isSaved ? (
+                  <button
+                    type="button"
+                    onClick={handleRemoveKey}
+                    className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg flex items-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Disconnect Key</span>
+                  </button>
+                ) : (
+                  <div />
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSaveAndTestKey}
+                  disabled={!allowTest || isTesting || !apiKey.trim()}
+                  className="px-5 py-2.5 rounded-xl bg-[#0f284e] hover:bg-[#18396e] text-white font-bold text-xs flex items-center gap-2 transition-all shadow-xs disabled:opacity-50"
+                >
+                  {isTesting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-teal-400" />
+                  )}
+                  <span>{!allowTest ? 'Turn AI ON to verify' : isTesting ? 'Verifying with OpenAI...' : 'Verify & Save Connection'}</span>
+                </button>
+              </div>
+
+              {/* Note on Plus vs API */}
+              <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3 text-[11px] text-amber-900 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">Important Note on ChatGPT Subscriptions:</p>
+                  <p className="text-amber-800">
+                    OpenAI bills API access separately from consumer ChatGPT Plus subscriptions ($20/month). If you only have a ChatGPT Plus account, use the <strong>Direct ChatGPT Web Sync</strong> tab to generate your presentations at zero additional cost!
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 shrink-0">
+          <span>Enterprise Sourcing Standard • BGMEA #4821</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 font-semibold text-xs"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

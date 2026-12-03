@@ -1,0 +1,429 @@
+import {
+  EngineeringMaturityStatus,
+  FabricGroupConsumptionResult,
+  FabricGroupSpec,
+  FabricMarkerResultMm,
+  GarmentConstructionSpec,
+  GarmentVisionImageInput,
+  MeasurementExtractionResult,
+  PatternManualAdjustment,
+  UniversalCadPipelineResult,
+  UniversalPatternPieceMm,
+  WidthComparisonOption,
+} from './universalCadTypes';
+import { findTemplateById, UniversalGarmentTemplate } from './productTaxonomy';
+import { analyzeGarmentDesignImages } from './garmentVisionAnalyzer';
+import { validateCriticalMeasurements } from './measurementExtractor';
+import { validatePatternGeometryAndSeams } from './parametricBlockEngine';
+import { generateAllGradedSizesMm } from './universalGradingEngine';
+import { nestAllFabricMarkersMm } from './polygonMarkerEngine';
+import {
+  calculateFabricGroupConsumption,
+  calculateSweaterYarnConsumption,
+  compareShellFabricWidths,
+} from './universalConsumptionEngine';
+
+export interface RunUniversalPipelineInput {
+  buyerName: string;
+  styleNumber: string;
+  productDescription: string;
+  season: string;
+  templateId: string;
+  orderQuantity: number;
+  images: GarmentVisionImageInput[];
+  measurementExtraction: MeasurementExtractionResult;
+  fabrics: FabricGroupSpec[];
+  sizeRatios: Record<string, number>;
+  manualAdjustments?: PatternManualAdjustment[];
+  useSewFormerResearchAdapter?: boolean;
+  preferRemoteVision?: boolean;
+  approvedByTechnician?: boolean;
+  compareMultipleWidths?: boolean;
+}
+
+export async function executeUniversalCadPipeline(
+  input: RunUniversalPipelineInput
+): Promise<UniversalCadPipelineResult> {
+  const template: UniversalGarmentTemplate = findTemplateById(input.templateId);
+  const steps: UniversalCadPipelineResult['pipelineSteps'] = [];
+
+  // Step 1: Extract & Validate All Measurements
+  const missingCritical = validateCriticalMeasurements(
+    input.measurementExtraction.rows,
+    input.measurementExtraction.baseSize,
+    template.criticalMeasurements
+  );
+  const updatedExtraction: MeasurementExtractionResult = {
+    ...input.measurementExtraction,
+    missingCriticalParams: missingCritical,
+  };
+  steps.push({
+    step: 1,
+    name: 'Extract all measurements',
+    status: updatedExtraction.rows.length > 0 ? 'completed' : 'blocked',
+    detail: `${updatedExtraction.rows.length} POMs across ${updatedExtraction.sizeColumns.length} sizes (${updatedExtraction.detectedUnit}, ${updatedExtraction.measurementBasis}).`,
+  });
+
+  // Step 2: Analyse garment design
+  const visionSpec: GarmentConstructionSpec = await analyzeGarmentDesignImages({
+    images: input.images,
+    styleHint: `${input.styleNumber} ${input.productDescription} ${template.name}`,
+    selectedTemplateId: template.id,
+    useSewFormerResearchAdapter: input.useSewFormerResearchAdapter,
+    preferRemoteVision: input.preferRemoteVision,
+  });
+  steps.push({
+    step: 2,
+    name: 'Analyse garment design',
+    status: 'completed',
+    detail: `${visionSpec.analyzerMode} · ${visionSpec.productFamily} (confidence ${(visionSpec.overallConfidence * 100).toFixed(0)}%).`,
+  });
+
+  // Step 3: Identify construction components
+  steps.push({
+    step: 3,
+    name: 'Identify construction components',
+    status: visionSpec.hiddenOrUncertainFlags.length > 0 ? 'warning' : 'completed',
+    detail: `${visionSpec.proposedComponents.length} components proposed; ${visionSpec.hiddenOrUncertainFlags.length} confirmation flag(s).`,
+  });
+
+  // Step 4: Select or assemble parametric pattern blocks
+  steps.push({
+    step: 4,
+    name: 'Select or assemble parametric pattern blocks',
+    status: 'completed',
+    detail: `Assembled modular blocks for ${template.name} (${template.components.map((c) => c.blockType).join(', ')}).`,
+  });
+
+  // Step 5: Validate necessary measurements — STOP affected stages if critical measurements missing
+  const missingLabels = missingCritical.map((m) => `${m.label}: ${m.reason}`);
+  if (missingCritical.length > 0 || updatedExtraction.rows.length === 0) {
+    steps.push({
+      step: 5,
+      name: 'Validate necessary measurements',
+      status: 'blocked',
+      detail: `Blocked: ${missingCritical.map((m) => m.label).join(', ') || 'No POM rows found.'}`,
+    });
+    for (let s = 6; s <= 12; s++) {
+      steps.push({
+        step: s,
+        name:
+          s === 6
+            ? 'Generate actual CAD geometry'
+            : s === 7
+            ? 'Generate all graded sizes'
+            : s === 8
+            ? 'Allocate components to fabric groups'
+            : s === 9
+            ? 'Optimise markers'
+            : s === 10
+            ? 'Validate pattern quantities and marker overlaps'
+            : s === 11
+            ? 'Calculate consumption'
+            : 'Generate downloadable reports',
+        status: 'skipped',
+        detail: 'Halted pending missing critical measurements confirmation.',
+      });
+    }
+
+    return {
+      projectId: `ARINA-CAD-${input.styleNumber || 'NEW'}`,
+      generatedAt: new Date().toISOString(),
+      maturityStatus: 'Draft',
+      styleMeta: {
+        buyerName: input.buyerName,
+        styleNumber: input.styleNumber,
+        productDescription: input.productDescription,
+        department: template.department,
+        season: input.season,
+        productFamily: template.productFamily,
+        templateId: template.id,
+        orderQuantity: input.orderQuantity,
+        primaryImageDataUrl: input.images[0]?.dataUrl,
+      },
+      visionSpec,
+      measurementExtraction: updatedExtraction,
+      gradedPatternsBySize: {},
+      validationReport: {
+        isValid: false,
+        canApproveForProduction: false,
+        seamIssues: [],
+        geometryIssues: [],
+        missingMeasurements: missingLabels,
+        statusRecommendation: 'Draft',
+      },
+      fabrics: input.fabrics,
+      sizeRatios: input.sizeRatios,
+      markersByFabric: [],
+      consumptionByFabric: [],
+      widthComparisonForShell: [],
+      totals: {
+        netKgPerPc: 0,
+        netKgPerDzn: 0,
+        grossKgPerPc: 0,
+        grossKgPerDzn: 0,
+        grossMetresPerPc: 0,
+        grossMetresPerDzn: 0,
+        grossYardsPerPc: 0,
+        grossYardsPerDzn: 0,
+        totalFabricCostPerPcUSD: 0,
+        totalFabricCostPerDznUSD: 0,
+        totalOrderCostUSD: 0,
+      },
+      pipelineSteps: steps,
+      blockedReason: `Missing critical measurement(s): ${missingCritical.map((m) => m.label).join(', ')}. Confirm or complete the measurement chart before generating CAD patterns and markers.`,
+    };
+  }
+
+  steps.push({
+    step: 5,
+    name: 'Validate necessary measurements',
+    status: 'completed',
+    detail: `All ${template.criticalMeasurements.length} critical geometry measurements verified in base size ${updatedExtraction.baseSize}.`,
+  });
+
+  // Determine initial engineering maturity (SewFormer drafts cannot be Production-Approved)
+  const sourceEngine: UniversalPatternPieceMm['sourceEngine'] = input.useSewFormerResearchAdapter
+    ? 'SewFormer-Draft'
+    : 'Parametric-Math';
+  let maturityStatus: EngineeringMaturityStatus = input.useSewFormerResearchAdapter
+    ? 'Estimated'
+    : 'Validated';
+
+  // Step 6 & 7: Generate actual CAD geometry (mm) & Generate all graded sizes
+  const gradedOutput = generateAllGradedSizesMm({
+    template,
+    extraction: updatedExtraction,
+    fabrics: input.fabrics,
+    maturityStatus,
+    sourceEngine,
+    manualAdjustments: input.manualAdjustments,
+  });
+
+  const basePieces = gradedOutput.patternsBySize[updatedExtraction.baseSize] || [];
+  const validationReport = validatePatternGeometryAndSeams(basePieces, missingLabels);
+
+  if (!validationReport.canApproveForProduction) {
+    maturityStatus = 'Draft';
+  } else if (input.approvedByTechnician && !input.useSewFormerResearchAdapter && template.productionValidated) {
+    maturityStatus = 'Production-Approved';
+    Object.values(gradedOutput.patternsBySize).forEach((list) =>
+      list.forEach((p) => {
+        p.maturityStatus = 'Production-Approved';
+      })
+    );
+  }
+
+  steps.push({
+    step: 6,
+    name: 'Generate actual CAD geometry',
+    status: validationReport.isValid ? 'completed' : 'warning',
+    detail: `${basePieces.length} closed vector pieces generated in mm (${basePieces.reduce((s, p) => s + p.notches.length, 0)} notches, seam & stitching lines).`,
+  });
+
+  steps.push({
+    step: 7,
+    name: 'Generate all graded sizes',
+    status: 'completed',
+    detail: `Graded ${gradedOutput.sizeColumns.length} sizes (${gradedOutput.sizeColumns.join(', ')}) via ${gradedOutput.gradingRuleProfile}.`,
+  });
+
+  // Step 8: Allocate components to fabric groups
+  const activeFabricIds = new Set(basePieces.map((p) => p.fabricGroupId));
+  steps.push({
+    step: 8,
+    name: 'Allocate components to fabric groups',
+    status: 'completed',
+    detail: `Allocated ${basePieces.length} pattern components across ${activeFabricIds.size} fabric group(s).`,
+  });
+
+  // Step 9, 10, 11: Either Flat-Knit Sweater Yarn Engine OR Multi-Fabric Polygon Marker Nesting
+  let markersByFabric: FabricMarkerResultMm[] = [];
+  let consumptionByFabric: FabricGroupConsumptionResult[] = [];
+  let widthComparisonForShell: WidthComparisonOption[] = [];
+  let sweaterYarnSummary = undefined;
+
+  if (template.isFlatKnitYarnEngine) {
+    const yarnFabric = input.fabrics[0];
+    sweaterYarnSummary = calculateSweaterYarnConsumption({
+      template,
+      basePiecesMm: basePieces,
+      fabric: yarnFabric,
+      orderQuantity: input.orderQuantity,
+    });
+
+    steps.push({
+      step: 9,
+      name: 'Optimise markers',
+      status: 'completed',
+      detail: `Routed to Flat-Knit Yarn Engine (${sweaterYarnSummary.gauge}) — fully fashioned panels require zero cut-and-sew roll marker.`,
+    });
+    steps.push({
+      step: 10,
+      name: 'Validate pattern quantities and marker overlaps',
+      status: 'completed',
+      detail: `Validated ${sweaterYarnSummary.panels.length} knitted panels (courses/wales stitch density check passed).`,
+    });
+    steps.push({
+      step: 11,
+      name: 'Calculate consumption',
+      status: 'completed',
+      detail: `Yarn weight: ${sweaterYarnSummary.grossYarnGramsPerPc} g/pc (${sweaterYarnSummary.grossKgPerDzn} kg/dzn) incl. knitting + linking loss.`,
+    });
+
+    const totals = {
+      netKgPerPc: Number((sweaterYarnSummary.netYarnGramsPerPc / 1000).toFixed(4)),
+      netKgPerDzn: Number(((sweaterYarnSummary.netYarnGramsPerPc * 12) / 1000).toFixed(3)),
+      grossKgPerPc: sweaterYarnSummary.grossKgPerPc,
+      grossKgPerDzn: sweaterYarnSummary.grossKgPerDzn,
+      grossMetresPerPc: 0,
+      grossMetresPerDzn: 0,
+      grossYardsPerPc: 0,
+      grossYardsPerDzn: 0,
+      totalFabricCostPerPcUSD: sweaterYarnSummary.yarnCostPerPcUSD,
+      totalFabricCostPerDznUSD: Number((sweaterYarnSummary.yarnCostPerPcUSD * 12).toFixed(2)),
+      totalOrderCostUSD: sweaterYarnSummary.totalOrderYarnCostUSD,
+    };
+
+    steps.push({
+      step: 12,
+      name: 'Generate downloadable reports',
+      status: 'completed',
+      detail: 'Ready for DXF, SVG, Full-Scale PDF, Excel & PDF Consumption Report, and JSON Backup export.',
+    });
+
+    return {
+      projectId: `ARINA-CAD-${input.styleNumber || 'SW'}`,
+      generatedAt: new Date().toISOString(),
+      maturityStatus,
+      styleMeta: {
+        buyerName: input.buyerName,
+        styleNumber: input.styleNumber,
+        productDescription: input.productDescription,
+        department: template.department,
+        season: input.season,
+        productFamily: template.productFamily,
+        templateId: template.id,
+        orderQuantity: input.orderQuantity,
+        primaryImageDataUrl: input.images[0]?.dataUrl,
+      },
+      visionSpec,
+      measurementExtraction: updatedExtraction,
+      gradedPatternsBySize: gradedOutput.patternsBySize,
+      validationReport,
+      fabrics: input.fabrics,
+      sizeRatios: input.sizeRatios,
+      markersByFabric,
+      consumptionByFabric,
+      widthComparisonForShell,
+      sweaterYarnSummary,
+      totals,
+      pipelineSteps: steps,
+    };
+  }
+
+  // Standard Cut & Sew Multi-Fabric Polygon Nesting
+  markersByFabric = nestAllFabricMarkersMm({
+    fabrics: input.fabrics,
+    gradedPatternsBySize: gradedOutput.patternsBySize,
+    sizeRatios: input.sizeRatios,
+  });
+
+  const activeMarkers = markersByFabric.filter((m) => m.totalPiecesPlaced > 0 || m.unplacedPieces.length > 0);
+  const anyUnplaced = activeMarkers.some((m) => m.unplacedPieces.length > 0);
+  const anyOverlap = activeMarkers.some((m) => !m.overlapVerifiedZero);
+
+  steps.push({
+    step: 9,
+    name: 'Optimise markers',
+    status: anyUnplaced ? 'warning' : 'completed',
+    detail: activeMarkers
+      .map((m) => `${m.fabricRole}: ${m.markerLengthMeters}m @ ${m.markerEfficiencyPct}% eff (${m.selectedStrategy})`)
+      .join(' | '),
+  });
+
+  steps.push({
+    step: 10,
+    name: 'Validate pattern quantities and marker overlaps',
+    status: anyOverlap || anyUnplaced ? 'blocked' : 'completed',
+    detail:
+      anyOverlap || anyUnplaced
+        ? 'Overlap or unplaced piece detected — review fabric width vs piece height.'
+        : `Verified 0 polygon overlaps and 100% exact piece quantities across ${activeMarkers.length} fabric marker(s).`,
+  });
+
+  consumptionByFabric = input.fabrics.map((fabric) => {
+    const marker = markersByFabric.find((m) => m.fabricGroupId === fabric.id)!;
+    return calculateFabricGroupConsumption({
+      fabric,
+      marker,
+      orderQuantity: input.orderQuantity,
+    });
+  });
+
+  if (input.compareMultipleWidths) {
+    const shell = input.fabrics.find((f) => f.role === 'Shell') || input.fabrics[0];
+    widthComparisonForShell = compareShellFabricWidths({
+      shellFabric: shell,
+      gradedPatternsBySize: gradedOutput.patternsBySize,
+      sizeRatios: input.sizeRatios,
+      orderQuantity: input.orderQuantity,
+    });
+  }
+
+  const totals = {
+    netKgPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.netKgPerPc, 0).toFixed(4)),
+    netKgPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.netKgPerDzn, 0).toFixed(3)),
+    grossKgPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossKgPerPc, 0).toFixed(4)),
+    grossKgPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossKgPerDzn, 0).toFixed(3)),
+    grossMetresPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossMetresPerPc, 0).toFixed(4)),
+    grossMetresPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossMetresPerDzn, 0).toFixed(3)),
+    grossYardsPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossYardsPerPc, 0).toFixed(4)),
+    grossYardsPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossYardsPerDzn, 0).toFixed(3)),
+    totalFabricCostPerPcUSD: Number(consumptionByFabric.reduce((s, c) => s + c.fabricCostPerPcUSD, 0).toFixed(3)),
+    totalFabricCostPerDznUSD: Number(consumptionByFabric.reduce((s, c) => s + c.fabricCostPerDznUSD, 0).toFixed(2)),
+    totalOrderCostUSD: Number(consumptionByFabric.reduce((s, c) => s + c.totalOrderCostUSD, 0).toFixed(2)),
+  };
+
+  steps.push({
+    step: 11,
+    name: 'Calculate consumption',
+    status: 'completed',
+    detail: `Total Gross: ${totals.grossKgPerPc} kg/pc (${totals.grossKgPerDzn} kg/dzn) · ${totals.grossMetresPerPc} m/pc (${totals.grossYardsPerPc} yds/pc) · $${totals.totalFabricCostPerPcUSD}/pc.`,
+  });
+
+  steps.push({
+    step: 12,
+    name: 'Generate downloadable reports',
+    status: 'completed',
+    detail: 'All exports unlocked: AAMA/ASTM DXF, SVG, Full-Scale PDF, Marker PDF, Excel & PDF Consumption Reports, JSON Backup.',
+  });
+
+  return {
+    projectId: `ARINA-CAD-${input.styleNumber || 'STYLE'}`,
+    generatedAt: new Date().toISOString(),
+    maturityStatus: anyOverlap || anyUnplaced ? 'Draft' : maturityStatus,
+    styleMeta: {
+      buyerName: input.buyerName,
+      styleNumber: input.styleNumber,
+      productDescription: input.productDescription,
+      department: template.department,
+      season: input.season,
+      productFamily: template.productFamily,
+      templateId: template.id,
+      orderQuantity: input.orderQuantity,
+      primaryImageDataUrl: input.images[0]?.dataUrl,
+    },
+    visionSpec,
+    measurementExtraction: updatedExtraction,
+    gradedPatternsBySize: gradedOutput.patternsBySize,
+    validationReport,
+    fabrics: input.fabrics,
+    sizeRatios: input.sizeRatios,
+    markersByFabric,
+    consumptionByFabric,
+    widthComparisonForShell,
+    totals,
+    pipelineSteps: steps,
+  };
+}

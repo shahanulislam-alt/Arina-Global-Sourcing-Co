@@ -1,0 +1,8 @@
+{
+  "name": "Remix GarmentFlow AI",
+  "description": "AI-powered garment merchandising and product development platform for Bangladesh and international garment factories, buying houses, fashion brands and sourcing companies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

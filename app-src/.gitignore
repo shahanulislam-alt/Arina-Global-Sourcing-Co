@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+*.tmp
+.pytest_cache/
+__pycache__/
+*.pyc
+.env*
+!.env.example

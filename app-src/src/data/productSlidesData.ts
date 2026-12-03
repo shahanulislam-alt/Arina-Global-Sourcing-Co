@@ -1,0 +1,273 @@
+import { CommercialStyleSpec, StyleColorVariant } from '../types';
+
+export interface BuyerProductSlideData {
+  id: string;
+  styleCode: string; // e.g. "STYLE 01"
+  badgeLabel: string; // e.g. "Style 01"
+  styleNumber: string; // e.g. "AGS-SS28-01"
+  productName: string; // e.g. "Eyelet Peplum Top"
+  fabrication: string; // e.g. "100% Cotton Eyelet (150 GSM)"
+  fit: string; // e.g. "Regular Fit"
+  details: string; // e.g. "V-Neck, Puff Sleeve, Peplum Hem, Eyelet Embroidery"
+  sizeRange: string; // e.g. "XS - XXL"
+  season: string; // e.g. "SS28"
+  department: string; // e.g. "Ladieswear"
+  category: string; // e.g. "Tops & Blouses"
+  modelPhotoUrl: string; // Large fashion model photo on left wearing the garment
+  productPhotoUrl: string; // Clear standalone garment product photo beside it on pure white background
+  detailFabricPhotoUrl: string; // Macro close-up of fabric / texture / weave
+  detailHemPhotoUrl: string; // Macro close-up of stitching / hem / trim / collar
+  visualSource?: 'illustrative-reference' | 'user-uploaded' | 'generated';
+  colorOptions: {
+    name: string;
+    hex: string;
+    imageUrl?: string;
+  }[];
+  keySellingPoints?: string[]; // End-customer USPs
+  estimatedFobPriceUSD?: string; // Estimated FOB price range (e.g. "$4.80 - $5.50 FOB")
+  targetRetailBenchmark?: string; // Target retail price benchmark (e.g. "£32 - £38")
+  buyerName?: string;
+}
+
+export const INITIAL_PRODUCT_SLIDES: BuyerProductSlideData[] = [
+  {
+    id: 'slide-style-01',
+    styleCode: 'STYLE 01',
+    badgeLabel: 'Style 01',
+    styleNumber: 'AGS-SS28-01',
+    productName: 'Eyelet Peplum Top',
+    fabrication: '100% Cotton Eyelet (150 GSM)',
+    fit: 'Regular Fit',
+    details: 'V-Neck, Puff Sleeve, Peplum Hem, Eyelet Embroidery',
+    sizeRange: 'XS - XXL',
+    season: 'SS28',
+    department: 'Ladieswear',
+    category: 'Tops & Blouses',
+    modelPhotoUrl: '/assets/presentation/style1/model.jpg',
+    productPhotoUrl: '/assets/presentation/style1/product.jpg',
+    detailFabricPhotoUrl: '/assets/presentation/style1/detail_fabric.jpg',
+    detailHemPhotoUrl: '/assets/presentation/style1/detail_hem.jpg',
+    colorOptions: [
+      { name: 'Off-White', hex: '#F7F6F2' },
+      { name: 'Sage Green', hex: '#97A78E' },
+      { name: 'Soft Sky Blue', hex: '#8FAAC2' },
+      { name: 'Dusty Rose', hex: '#D1999E' },
+    ],
+  },
+  {
+    id: 'slide-style-02',
+    styleCode: 'STYLE 02',
+    badgeLabel: 'Style 02',
+    styleNumber: 'AGS-SS28-02',
+    productName: 'Open-Knit Resort Camp-Collar Polo',
+    fabrication: '100% BCI Combed Cotton (220 GSM)',
+    fit: 'Relaxed Casual Fit',
+    details: 'Camp Collar, Open Pointelle Rib Knit, Dropped Shoulder',
+    sizeRange: 'S - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Knitwear',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1617137984095-74e4e5e3613f?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Dune Sand', hex: '#E2D5C3' },
+      { name: 'Olive Sage', hex: '#6D7C5D' },
+      { name: 'Slate Navy', hex: '#263345' },
+      { name: 'Terracotta', hex: '#BA664F' },
+    ],
+  },
+  {
+    id: 'slide-style-03',
+    styleCode: 'STYLE 03',
+    badgeLabel: 'Style 03',
+    styleNumber: 'AGS-SS28-03',
+    productName: 'Boxy Heavyweight Organic Cotton Tee',
+    fabrication: '100% GOTS Organic Cotton (240 GSM)',
+    fit: 'Boxy Oversized Fit',
+    details: '1x1 Bound Rib Neckband, Twin Needle Hem, Side Split Vents',
+    sizeRange: 'XS - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'T-Shirts & Jersey',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1604014237800-1c9102c219da?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Chalk White', hex: '#FAFAFA' },
+      { name: 'Washed Charcoal', hex: '#3B3D40' },
+      { name: 'Muted Khaki', hex: '#5E6654' },
+      { name: 'Ochre Dune', hex: '#C79D71' },
+    ],
+  },
+  {
+    id: 'slide-style-04',
+    styleCode: 'STYLE 04',
+    badgeLabel: 'Style 04',
+    styleNumber: 'AGS-SS28-04',
+    productName: 'Textured Cable-Stitch Short-Sleeve Cardigan',
+    fabrication: '85% Combed Cotton, 15% Linen (280 GSM, 12GG)',
+    fit: 'Relaxed Tailored Fit',
+    details: 'Button-Front Closure, Retro Micro-Cable Stitch, Ribbed Hem',
+    sizeRange: 'XS - XL',
+    season: 'SS28',
+    department: 'Ladieswear',
+    category: 'Knitwear',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1607344645866-009c320c5ab8?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Buttermilk', hex: '#F7EEDC' },
+      { name: 'Vintage Navy', hex: '#212E40' },
+      { name: 'Moss Heather', hex: '#6F7C63' },
+      { name: 'Soft Camel', hex: '#B89472' },
+    ],
+  },
+  {
+    id: 'slide-style-05',
+    styleCode: 'STYLE 05',
+    badgeLabel: 'Style 05',
+    styleNumber: 'AGS-SS28-05',
+    productName: 'French Terry Relaxed Raglan Sweatshirt',
+    fabrication: '100% Combed Cotton Loopback (340 GSM)',
+    fit: 'Ergonomic Relaxed Fit',
+    details: 'Raglan Sleeve, Ribbed V-Insert at Neck, Flatlock Seams',
+    sizeRange: 'S - 3XL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Knitwear & Sweats',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Oatmeal Melange', hex: '#DCD6CB' },
+      { name: 'Marine Navy', hex: '#1E2B3E' },
+      { name: 'Washed Black', hex: '#2A2A2A' },
+      { name: 'Forest Evergreen', hex: '#34493D' },
+    ],
+  },
+  {
+    id: 'slide-style-06',
+    styleCode: 'STYLE 06',
+    badgeLabel: 'Style 06',
+    styleNumber: 'AGS-SS28-06',
+    productName: 'Mercerised Cotton Johnny-Collar Knit Polo',
+    fabrication: '100% Double-Mercerised Cotton 60/2 (190 GSM)',
+    fit: 'Contemporary Regular Fit',
+    details: 'Buttonless Johnny Collar, Milano-Rib Collar Stand, Clean Blind Hem',
+    sizeRange: 'S - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Knitwear',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1581655353564-df123a1eb820?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1604014237800-1c9102c219da?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Pearl Ecru', hex: '#F2EDE4' },
+      { name: 'Midnight Navy', hex: '#192231' },
+      { name: 'Rich Olive', hex: '#525B44' },
+      { name: 'Cocoa Brown', hex: '#4E3A2C' },
+    ],
+  },
+  {
+    id: 'slide-style-07',
+    styleCode: 'STYLE 07',
+    badgeLabel: 'Style 07',
+    styleNumber: 'AGS-SS28-07',
+    productName: 'Relaxed Linen-Cotton Blend Camp Shirt',
+    fabrication: '55% European Flax Linen, 45% Cotton (160 GSM)',
+    fit: 'Loose Resort Fit',
+    details: 'Open Notched Collar, Real Corozo Nut Buttons, Side Slits',
+    sizeRange: 'S - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Woven Shirts',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Natural Flax', hex: '#E0D8CB' },
+      { name: 'Sea Foam Blue', hex: '#9BB4B5' },
+      { name: 'Dusty Terracotta', hex: '#C06B56' },
+      { name: 'Soft Olive', hex: '#77815C' },
+    ],
+  },
+  {
+    id: 'slide-style-08',
+    styleCode: 'STYLE 08',
+    badgeLabel: 'Style 08',
+    styleNumber: 'AGS-SS28-08',
+    productName: 'Thermal Waffle-Knit Raglan Henley',
+    fabrication: '100% Combed Cotton Waffle (260 GSM)',
+    fit: 'Fitted Active Fit',
+    details: '3-Button Chambray Placket, Overlock Stitching, 1x1 Cuffs',
+    sizeRange: 'XS - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Knitwear',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1618886614638-80e3c15cd819?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Bone Ecru', hex: '#EFEBE4' },
+      { name: 'Heather Charcoal', hex: '#44494E' },
+      { name: 'Deep Indigo', hex: '#23364C' },
+      { name: 'Washed Clay', hex: '#A26556' },
+    ],
+  },
+  {
+    id: 'slide-style-09',
+    styleCode: 'STYLE 09',
+    badgeLabel: 'Style 09',
+    styleNumber: 'AGS-SS28-09',
+    productName: 'Fine-Gauge Cotton-Silk Blend Knit Tee',
+    fabrication: '70% Combed Cotton, 30% Mulberry Silk (160 GSM, 16GG)',
+    fit: 'Tailored Clean Fit',
+    details: 'Micro-Rib Crewneck, Fully Fashioned Armhole Narrowing',
+    sizeRange: 'XS - XL',
+    season: 'SS28',
+    department: 'Ladieswear',
+    category: 'Fine Knitwear',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1485230895905-ec40ba36b9bc?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1604014237800-1c9102c219da?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1606760227091-3dd870d97f1d?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Cloud White', hex: '#FCFAF6' },
+      { name: 'Silver Grey', hex: '#C2C7CB' },
+      { name: 'Slate Navy', hex: '#2C3E50' },
+      { name: 'Pale Pistachio', hex: '#CAD7B1' },
+    ],
+  },
+  {
+    id: 'slide-style-10',
+    styleCode: 'STYLE 10',
+    badgeLabel: 'Style 10',
+    styleNumber: 'AGS-SS28-10',
+    productName: 'Milano-Rib Zip-Through Knit Overshirt',
+    fabrication: '100% Compact Cotton (380 GSM Heavy Milano Rib)',
+    fit: 'Structured Boxy Fit',
+    details: 'Two-Way Gunmetal Zipper, Point Collar, Patch Chest Pockets',
+    sizeRange: 'S - XXL',
+    season: 'SS28',
+    department: 'Menswear',
+    category: 'Outerwear & Knit',
+    modelPhotoUrl: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=800&q=80',
+    productPhotoUrl: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=800&q=80',
+    detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1607344645866-009c320c5ab8?auto=format&fit=crop&w=600&q=80',
+    detailHemPhotoUrl: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=600&q=80',
+    colorOptions: [
+      { name: 'Sand Ecru', hex: '#E3DCCF' },
+      { name: 'Dark Navy', hex: '#1C2534' },
+      { name: 'Mineral Khaki', hex: '#585F4D' },
+      { name: 'Espresso', hex: '#2F241C' },
+    ],
+  },
+];

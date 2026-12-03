@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build & test outputs
+dist/
+build/
+coverage/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Logs & temp files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Runtime workspace state & user uploads (keep product-albums.json if desired)
+app-src/data/workspace-store.json
+app-src/data/presentations/

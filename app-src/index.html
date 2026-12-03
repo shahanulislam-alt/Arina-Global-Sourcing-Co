@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arina Global Sourcing Co. | Apparel Buying House &amp; GarmentFlow AI</title>
+    <meta name="description" content="Arina Global Sourcing Co. supports apparel brands with product development, garment sourcing, merchandising, FOB costing, and production follow-up in Bangladesh." />
+    <meta property="og:title" content="Arina Global Sourcing Co. | Apparel Buying House &amp; GarmentFlow AI" />
+    <meta property="og:description" content="Apparel buying house in Bangladesh and GarmentFlow AI merchandising platform for knitwear, woven apparel, outerwear, and tailoring." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" href="/assets/aistudio/Arina_Global_Sourcing_Emblem_8679e497.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/Arina_Global_Sourcing_Emblem_8679e497.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script>
+      function exportPresentationToPDF() {
+        // Target the container ID where your slides are rendered in the UI
+        const element = document.getElementById('presentation-deck-container'); 
+
+        const options = {
+          margin:       0,
+          filename:     'Arina_Global_Buyer_Proposal.pdf',
+          image:        { type: 'jpeg', quality: 0.98 },
+          html2canvas:  { scale: 2, useCORS: true, logging: true },
+          jsPDF:        { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        };
+
+        // Trigger the download prompt in the browser
+        if (typeof html2pdf !== 'undefined' && element) {
+          html2pdf().from(element).set(options).save();
+        } else if (!element) {
+          console.warn('Element #presentation-deck-container not found');
+        } else {
+          console.warn('html2pdf library is loading, please wait a moment.');
+        }
+      }
+      window.exportPresentationToPDF = exportPresentationToPDF;
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

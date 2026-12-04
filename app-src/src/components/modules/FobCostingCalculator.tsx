@@ -22,6 +22,12 @@ import {
 import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
+import {
+  getLatestStyleConsumption,
+  getStyleConsumptionByStyleNo,
+  listStyleConsumptionRecords,
+  StyleConsumptionRecord,
+} from '../../services/styleConsumptionRegistry';
 
 interface FobCostingCalculatorProps {
   onNavigate?: (module: NavigationModule) => void;
@@ -56,6 +62,26 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     sewingCost + accessoriesCost + otherCost + printEmbroideryCost + washingCost + commercialCost;
   const [customTotalMakingCost, setCustomTotalMakingCost] = useState<number>(sumOfMakingLineItems);
   const [isManualMakingOverride, setIsManualMakingOverride] = useState<boolean>(false);
+  const [savedConsumptionList, setSavedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
+    listStyleConsumptionRecords()
+  );
+  const [matchedConsumption, setMatchedConsumption] = useState<StyleConsumptionRecord | null>(null);
+
+  const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
+    setStyleNumber(rec.styleNumber);
+    if (rec.buyerName) setBuyerName(rec.buyerName);
+    setCadUnit(rec.cadUnit);
+    if (rec.grossConsumptionPerPc > 0) {
+      setCadConsumptionPerPc(rec.grossConsumptionPerPc);
+    }
+    if (rec.impliedFabricUnitPriceUSD > 0) {
+      setFabricUnitPrice(rec.impliedFabricUnitPriceUSD);
+    }
+    if (rec.orderQuantity > 0) {
+      setOrderQty(rec.orderQuantity);
+    }
+    setMatchedConsumption(rec);
+  };
 
   // When individual line items change and not in manual override mode, keep customTotalMakingCost in sync
   useEffect(() => {
@@ -64,25 +90,51 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     }
   }, [sumOfMakingLineItems, isManualMakingOverride]);
 
-  // Load latest CAD consumption calculated from Measurement and CAD tab
+  // Load latest consumption calculated from Universal AI CAD / Inquiry Consumption by Style No.
   useEffect(() => {
+    setSavedConsumptionList(listStyleConsumptionRecords());
     try {
-      const stored = typeof window !== 'undefined' ? localStorage.getItem('arina_active_cad_consumption') : null;
+      const stored =
+        typeof window !== 'undefined' ? localStorage.getItem('arina_active_cad_consumption') : null;
       if (stored) {
         const parsed = JSON.parse(stored);
+        const byStyle = parsed.styleNumber
+          ? getStyleConsumptionByStyleNo(parsed.styleNumber)
+          : null;
+        if (byStyle) {
+          applyConsumptionRecord(byStyle);
+          return;
+        }
         if (parsed.styleNumber) setStyleNumber(parsed.styleNumber);
         if (parsed.buyerName) setBuyerName(parsed.buyerName);
+        if (parsed.cadUnit === 'kg' || parsed.cadUnit === 'yards') setCadUnit(parsed.cadUnit);
         if (parsed.cadConsumptionPerPc && parsed.cadConsumptionPerPc > 0) {
           setCadConsumptionPerPc(parsed.cadConsumptionPerPc);
+        }
+        if (parsed.fabricUnitPriceUSD && parsed.fabricUnitPriceUSD > 0) {
+          setFabricUnitPrice(parsed.fabricUnitPriceUSD);
         }
         if (parsed.orderQty && parsed.orderQty > 0) {
           setOrderQty(parsed.orderQty);
         }
+      } else {
+        const latest = getLatestStyleConsumption();
+        if (latest) applyConsumptionRecord(latest);
       }
-    } catch (e) {
+    } catch {
       // silent fallback
     }
   }, []);
+
+  const handleStyleNumberChange = (nextStyleNo: string) => {
+    setStyleNumber(nextStyleNo);
+    const match = getStyleConsumptionByStyleNo(nextStyleNo);
+    if (match) {
+      applyConsumptionRecord(match);
+    } else {
+      setMatchedConsumption(null);
+    }
+  };
 
   // Active Total Making Cost to use in calculations
   const effectiveMakingCost = isManualMakingOverride ? customTotalMakingCost : sumOfMakingLineItems;
@@ -126,6 +178,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   // Quick CAD Preset Ingestion
   const handleSelectCadPreset = (presetKey: string) => {
     setIsManualMakingOverride(false);
+    setMatchedConsumption(null);
     if (presetKey === 'knit_tee') {
       setStyleNumber('GF-2026-TS08');
       setBuyerName('H&M Hennes & Mauritz GBC');
@@ -411,6 +464,63 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               <span className="text-[11px] font-mono text-teal-700 font-semibold">
                 Fabric Cost: ${(calculatedFabricCostPerPc * mult).toFixed(2)} {unitLabel}
               </span>
+            </div>
+
+            {/* Style No. Consumption Auto-Sync Lookup */}
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 space-y-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    Style No. (Auto-Inputs Consumption Report)
+                  </label>
+                  <input
+                    type="text"
+                    value={styleNumber}
+                    onChange={(e) => handleStyleNumberChange(e.target.value)}
+                    placeholder="Type or select Style No."
+                    className="w-full rounded-md border border-emerald-300 bg-white px-3 py-1.5 font-mono font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    Select Saved Consumption by Style No.
+                  </label>
+                  <select
+                    value={matchedConsumption?.styleNumber || ''}
+                    onChange={(e) => {
+                      if (e.target.value) handleStyleNumberChange(e.target.value);
+                    }}
+                    className="w-full rounded-md border border-emerald-300 bg-white px-3 py-1.5 font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
+                  >
+                    <option value="">-- Load from CAD / Consumption ({savedConsumptionList.length}) --</option>
+                    {savedConsumptionList.map((rec) => (
+                      <option key={rec.styleNumber} value={rec.styleNumber}>
+                        {rec.styleNumber} ({rec.department.toUpperCase()}) — {rec.grossConsumptionPerPc}{' '}
+                        {rec.cadUnit}/pc
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {matchedConsumption && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900 pt-0.5">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    Auto-Synced from <strong>{matchedConsumption.sourceEngine}</strong> ({matchedConsumption.department.toUpperCase()}):
+                    Net {matchedConsumption.netConsumptionPerPc} → Gross{' '}
+                    <strong>
+                      {matchedConsumption.grossConsumptionPerPc} {matchedConsumption.cadUnit}/pc
+                    </strong>
+                    {matchedConsumption.fabricName ? ` · ${matchedConsumption.fabricName}` : ''}
+                  </span>
+                  {matchedConsumption.markerEfficiencyPct ? (
+                    <span className="rounded bg-white border border-emerald-200 px-2 py-0.5 font-mono font-bold text-emerald-800">
+                      Marker Eff: {matchedConsumption.markerEfficiencyPct}%
+                    </span>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             {/* Fabric Unit Selection: Per Kg vs Per Yard */}

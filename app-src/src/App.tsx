@@ -150,6 +150,7 @@ export default function App() {
         return (
           <InquiryConsumptionManager
             onNavigateToCosting={() => setActiveModule('fob-costing')}
+            onNavigateToCad={() => setActiveModule('universal-cad')}
           />
         );
 

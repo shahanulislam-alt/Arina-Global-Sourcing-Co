@@ -13,6 +13,9 @@ export default defineConfig(() => {
     },
     server: {
       host: true, // Listens on all network interfaces (0.0.0.0)
+      watch: {
+        ignored: ['**/data/**', '**/cad-backend/**', '**/.git/**'],
+      },
     },
   };
 });

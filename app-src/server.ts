@@ -2550,6 +2550,9 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        watch: {
+          ignored: ['**/data/**', '**/cad-backend/**', '**/.git/**'],
+        },
       },
       appType: 'spa',
     });

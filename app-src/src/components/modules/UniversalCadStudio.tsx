@@ -69,57 +69,16 @@ import {
   triggerBrowserDownload,
   validateAamaDxfSyntax,
 } from '../../services/cad/cadExportService';
+import {
+  saveStyleConsumptionFromCadResult,
+  templateToInitialExtraction,
+} from '../../services/styleConsumptionRegistry';
 
 interface UniversalCadStudioProps {
   onNavigate?: (module: NavigationModule) => void;
 }
 
 type StudioTab = 'vision' | 'measurements' | 'fabrics' | 'patterns' | 'markers' | 'report';
-
-function templateToInitialExtraction(templateId: string): MeasurementExtractionResult {
-  const tpl = findTemplateById(templateId);
-  const baseIdx = Math.max(0, tpl.defaultSizeColumns.indexOf(tpl.defaultBaseSize));
-
-  const rows: ExtractedPomRow[] = tpl.defaultPomsCm.map((p) => {
-    const valuesBySize: Record<string, number | null> = {};
-    const rawValuesBySize: Record<string, string> = {};
-    tpl.defaultSizeColumns.forEach((sz, idx) => {
-      const val = Number((p.baseValueCm + (idx - baseIdx) * p.gradeStepCm).toFixed(1));
-      valuesBySize[sz] = val;
-      rawValuesBySize[sz] = String(val);
-    });
-    return {
-      id: `pom-${tpl.id}-${p.code}`,
-      code: p.code,
-      description: p.description,
-      unit: 'cm',
-      tolerancePlus: p.tolCm,
-      toleranceMinus: p.tolCm,
-      measurementBasis: 'Finished Garment',
-      mappedParam: p.param,
-      mappingConfidence: 0.99,
-      valuesBySize,
-      rawValuesBySize,
-      sourceSheetOrPage: `${tpl.name} Standard Spec`,
-      isVerified: true,
-    };
-  });
-
-  return {
-    sourceFileName: `${tpl.id}_Standard_Spec.xlsx`,
-    sourceFormat: 'XLSX',
-    sheetsOrPagesProcessed: ['Specification'],
-    detectedUnit: 'cm',
-    measurementBasis: 'Finished Garment',
-    sizeColumns: [...tpl.defaultSizeColumns],
-    baseSize: tpl.defaultBaseSize,
-    sizeDomain: tpl.sizeDomain,
-    department: tpl.department,
-    rows,
-    missingCriticalParams: [],
-    extractionWarnings: [],
-  };
-}
 
 const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: string }> = [
   { value: 'halfChestMm', label: '1/2 Chest / Bust Width' },
@@ -446,8 +405,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         }
         const dxf = exportPatternsToAamaDxf(basePieces);
         setDxfAuditResult(validateAamaDxfSyntax(dxf));
+        saveStyleConsumptionFromCadResult(result);
         setNotice(
-          `Pipeline completed (${result.maturityStatus}): ${Object.keys(result.gradedPatternsBySize).length} graded sizes, ${result.markersByFabric.length} fabric marker(s), Gross ${result.totals.grossKgPerPc} kg/pc (${result.totals.grossKgPerDzn} kg/dzn).`
+          `Pipeline completed (${result.maturityStatus}): ${Object.keys(result.gradedPatternsBySize).length} graded sizes, ${result.markersByFabric.length} fabric marker(s), Gross ${result.totals.grossKgPerPc} kg/pc (${result.totals.grossKgPerDzn} kg/dzn) — Auto-saved for Consumption & Costing under Style ${result.styleMeta.styleNumber}.`
         );
       }
     } finally {
@@ -500,22 +460,10 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const handleSyncToCosting = () => {
     if (!pipelineResult) return;
-    const payload = {
-      styleNumber: pipelineResult.styleMeta.styleNumber,
-      styleName: pipelineResult.styleMeta.productDescription,
-      buyerName: pipelineResult.styleMeta.buyerName,
-      productCategory: pipelineResult.styleMeta.productFamily,
-      cadConsumptionPerPc: pipelineResult.totals.grossKgPerPc,
-      cadConsumptionPerDoz: pipelineResult.totals.grossKgPerDzn,
-      wovenYardsPerDoz: pipelineResult.totals.grossYardsPerDzn,
-      totalFabricBookingKg: Number((pipelineResult.totals.grossKgPerPc * pipelineResult.styleMeta.orderQuantity).toFixed(1)),
-      fabricType: pipelineResult.fabrics[0]?.fabrication || '',
-      gsm: pipelineResult.fabrics[0]?.gsm || 200,
-      orderQty: pipelineResult.styleMeta.orderQuantity,
-      updatedAt: new Date().toISOString(),
-    };
-    localStorage.setItem('arina_active_cad_consumption', JSON.stringify(payload));
-    setNotice(`Synced ${pipelineResult.totals.grossKgPerPc} kg/pc (${pipelineResult.totals.grossYardsPerDzn} yds/dzn) to FOB Costing.`);
+    saveStyleConsumptionFromCadResult(pipelineResult);
+    setNotice(
+      `Synced ${pipelineResult.styleMeta.styleNumber}: ${pipelineResult.totals.grossKgPerPc} kg/pc (${pipelineResult.totals.grossYardsPerDzn} yds/dzn) to FOB Costing.`
+    );
     onNavigate?.('fob-costing');
   };
 

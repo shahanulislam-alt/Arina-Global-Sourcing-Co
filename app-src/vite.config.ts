@@ -1,11 +1,17 @@
+import { cloudflare } from '@cloudflare/vite-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
+  const enableCloudflare = process.env.DISABLE_CLOUDFLARE_VITE !== '1';
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(enableCloudflare ? [cloudflare()] : []),
+    ],
     resolve: {
       alias: {
         '@': path.resolve(process.cwd(), '.'),

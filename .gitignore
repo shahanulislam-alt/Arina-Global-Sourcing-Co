@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 coverage/
+.cloudflare/
 .pytest_cache/
 __pycache__/
 *.pyc

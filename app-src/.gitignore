@@ -2,6 +2,7 @@ node_modules/
 build/
 dist/
 coverage/
+.cloudflare/
 .DS_Store
 *.log
 *.tmp

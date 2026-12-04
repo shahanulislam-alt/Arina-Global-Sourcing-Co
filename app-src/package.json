@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "node --import tsx server.ts",
     "build": "vite build",
+    "cf:dev": "cf dev",
+    "cf:build": "cf build",
+    "cf:deploy": "cf deploy",
     "test": "node --import tsx --test tests/*.test.mjs",
     "test:cad-python": "python -m pytest cad-backend/tests -v",
     "cad:backend": "python -m uvicorn main:app --app-dir cad-backend --port 8001",
@@ -35,11 +38,13 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.9",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "cf": "^1.0.0-rc.7",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"

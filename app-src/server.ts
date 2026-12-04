@@ -2547,6 +2547,7 @@ async function startServer() {
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {
+    process.env.DISABLE_CLOUDFLARE_VITE = '1';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

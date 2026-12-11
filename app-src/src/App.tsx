@@ -52,9 +52,35 @@ import { EmailAuthPortal } from './components/auth/EmailAuthPortal';
 import { ArinaPublicWebsite } from './components/website/ArinaPublicWebsite';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<VaultUserAccount | null>(() => {
-    return vaultAuthService.getCurrentUser();
-  });
+  const [currentUser, setCurrentUser] = useState<VaultUserAccount | null>(null);
+  const [runtime, setRuntime] = useState<'checking' | 'worker' | 'local' | 'unavailable'>('checking');
+  useEffect(() => {
+    let active = true;
+    async function checkSession() {
+      try {
+        const health = await fetch('/api/health', { cache: 'no-store' });
+        const info = await health.json().catch(() => null);
+        if (!active) return;
+        if (health.ok && info?.runtime === 'cloudflare-workers') {
+          setRuntime('worker');
+          const session = await fetch('/api/auth/session', { cache: 'no-store', redirect: 'manual' });
+          const data = await session.json().catch(() => null);
+          if (active && session.ok && typeof data?.email === 'string' && data.role === 'Administrator') {
+            setCurrentUser({ id: 'access-' + data.email, email: data.email, fullName: data.email, role: data.role,
+              passwordHash: '', createdAt: '', lastLoginAt: new Date().toISOString() });
+          }
+          return;
+        }
+      } catch { /* fail closed outside explicit local development */ }
+      if (!active) return;
+      if (['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+        setRuntime('local');
+        setCurrentUser(vaultAuthService.getCurrentUser());
+      } else setRuntime('unavailable');
+    }
+    void checkSession();
+    return () => { active = false; };
+  }, []);
   const [viewMode, setViewMode] = useState<'website' | 'portal'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -80,7 +106,8 @@ export default function App() {
   });
 
   useEffect(() => {
-    workspaceSyncService.installAutoSync();
+    if (!currentUser || viewMode !== 'portal' || (runtime !== 'worker' && runtime !== 'local')) return;
+    const stopSync = workspaceSyncService.installAutoSync();
     const unsubscribe = workspaceSyncService.subscribe(setSyncStatus);
     void workspaceSyncService.hydrateFromServer().then(({ hydrated }) => {
       if (hydrated) {
@@ -88,10 +115,14 @@ export default function App() {
         setKeyReset((prev) => prev + 1);
       }
     });
-    return unsubscribe;
-  }, []);
+    return () => { unsubscribe(); stopSync(); };
+  }, [currentUser, runtime, viewMode]);
 
   const handleResetDemo = () => {
+    if (runtime !== 'local') {
+      window.alert('Demo reset is disabled in production to protect company records.');
+      return;
+    }
     if (window.confirm('Reset all demo data back to factory defaults for Bangladesh RMG platform?')) {
       storageService.resetToDemo();
       void workspaceSyncService.resetServerStore();
@@ -232,6 +263,10 @@ export default function App() {
   };
 
   const handleQuickDemoPortal = () => {
+    if (runtime !== 'local') {
+      setViewMode('portal');
+      return;
+    }
     if (!currentUser) {
       const demoUser: VaultUserAccount = {
         id: 'usr-demo-lead',
@@ -275,7 +310,19 @@ export default function App() {
     );
   }
 
-  // If not authenticated in portal mode, require email signup / login to enter the dashboard
+  // Production identity comes from Cloudflare Access, never from the browser vault.
+  if (runtime === 'checking' || runtime === 'unavailable' || (runtime === 'worker' && !currentUser)) {
+    return (
+      <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-6">
+        <div className="max-w-md space-y-4 text-center">
+          <h1 className="text-2xl font-bold">Arina Global Sourcing Co.</h1>
+          <p>{runtime === 'checking' ? 'Checking secure session…' : runtime === 'unavailable' ? 'Secure portal is unavailable. Contact your administrator.' : 'Administrator sign-in is required.'}</p>
+          {runtime === 'worker' && <a className="block rounded-lg bg-teal-600 p-3 font-semibold" href="/api/auth/login">Sign in securely</a>}
+          <button className="underline" onClick={handleBackToWebsite}>Back to website</button>
+        </div>
+      </div>
+    );
+  }
   if (!currentUser) {
     return (
       <EmailAuthPortal
@@ -319,6 +366,7 @@ export default function App() {
           onSignOut={() => {
             vaultAuthService.signOut();
             setCurrentUser(null);
+            if (runtime === 'worker') window.location.assign('/cdn-cgi/access/logout');
           }}
         />
 

@@ -28,6 +28,9 @@ export default defineConfig({
     env: {
       ARINA_KV: bindings.kv({ id: 'a40681f95c234332b609d1ab1b5b0e1c' }),
       NODE_ENV: bindings.text('production'),
+      ACCESS_TEAM_DOMAIN: bindings.text('https://arina-stock-ai-analysis-pages.cloudflareaccess.com'),
+      ACCESS_AUD: bindings.text('b8c48b6de440d6fcbe6b949e305b01255b5b4c70f7905f1cbccd67a4a504e2e2'),
+      ACCESS_ADMIN_EMAILS: bindings.text('shahanul.islam@gmail.com'),
     },
   },
 });

@@ -19,10 +19,32 @@ function createMemoryKv() {
   };
 }
 
+const issuer = 'https://test-team.cloudflareaccess.com';
+const audience = 'test-audience';
+const email = 'admin@example.com';
+const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const jwk = { ...await crypto.subtle.exportKey('jwk', keys.publicKey), kid: 'test-key' };
+const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+async function token(overrides = {}) {
+  const input = encode({ alg: 'RS256', kid: 'test-key' }) + '.' + encode({ iss: issuer, aud: [audience], email, exp: Math.floor(Date.now()/1000) + 300, ...overrides });
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(input));
+  return input + '.' + Buffer.from(sig).toString('base64url');
+}
+const realFetch = globalThis.fetch;
+test.before(() => { globalThis.fetch = async url => {
+  assert.equal(String(url), issuer + '/cdn-cgi/access/certs');
+  return Response.json({ keys: [jwk] });
+}; });
+test.after(() => { globalThis.fetch = realFetch; });
+const adminHeaders = async () => ({ 'Cf-Access-Jwt-Assertion': await token() });
+
 function createMockEnv() {
   return {
     ARINA_KV: createMemoryKv(),
     NODE_ENV: 'production',
+    ACCESS_TEAM_DOMAIN: issuer,
+    ACCESS_AUD: audience,
+    ACCESS_ADMIN_EMAILS: email,
     ASSETS: {
       async fetch() {
         return new Response('<html>SPA</html>', { status: 200 });
@@ -45,13 +67,13 @@ test('Cloudflare Worker serves /api/health and delegates static SPA routes to AS
   assert.match(await spaRes.text(), /SPA/);
 });
 
-test('Cloudflare Worker enforces Admin email on PUT /api/product-albums and persists 20 slots in KV', async () => {
+test('Cloudflare Worker requires verified administrator on PUT /api/product-albums and persists 20 slots in KV', async () => {
   const env = createMockEnv();
 
   const unauthRes = await worker.fetch(
     new Request('https://example.workers.dev/api/product-albums/jersey', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-arina-admin-email': email },
       body: JSON.stringify({ slots: [] }),
     }),
     env
@@ -63,7 +85,7 @@ test('Cloudflare Worker enforces Admin email on PUT /api/product-albums and pers
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'x-arina-admin-email': 'shahanul.islam@gmail.com',
+        ...await adminHeaders(),
       },
       body: JSON.stringify({
         slots: [{ slotNumber: '01', title: 'Look 01', imageUrl: '/assets/website/jersey-album-01.jpg' }],
@@ -88,7 +110,7 @@ test('Cloudflare Worker handles /api/workspace-state and /api/inquiries in KV', 
   const putWs = await worker.fetch(
     new Request('https://example.workers.dev/api/workspace-state', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...await adminHeaders() },
       body: JSON.stringify({
         records: { arina_test_key: 'ok', arina_vault_secret: 'must-ignore' },
       }),
@@ -97,7 +119,7 @@ test('Cloudflare Worker handles /api/workspace-state and /api/inquiries in KV', 
   );
   assert.equal(putWs.status, 200);
 
-  const getWs = await worker.fetch(new Request('https://example.workers.dev/api/workspace-state'), env);
+  const getWs = await worker.fetch(new Request('https://example.workers.dev/api/workspace-state', { headers: await adminHeaders() }), env);
   const wsData = await getWs.json();
   assert.equal(wsData.records.arina_test_key, 'ok');
   assert.equal(wsData.records.arina_vault_secret, undefined);
@@ -111,4 +133,52 @@ test('Cloudflare Worker handles /api/workspace-state and /api/inquiries in KV', 
     env
   );
   assert.equal(postInq.status, 201);
+});
+
+test('private routes reject anonymous and forged credentials; public catalogue remains accessible', async () => {
+  const env = createMockEnv();
+  for (const [path, method] of [
+    ['/api/workspace-state','GET'], ['/api/workspace-state','PUT'], ['/api/workspace-state','DELETE'],
+    ['/api/inquiries','GET'], ['/api/presentations/test','GET'], ['/api/presentations/test','PUT'],
+    ['/api/presentations/test','DELETE'], ['/api/providers/status','GET'], ['/api/auth/session','GET']
+  ]) {
+    const response = await worker.fetch(new Request('https://example.workers.dev' + path, { method, headers: { 'x-arina-admin-email': email } }), env);
+    assert.equal(response.status, 403, method + ' ' + path);
+  }
+  for (const overrides of [{ aud: ['other'] }, { email: 'other@example.com' }, { exp: 1 }, { iss: 'https://other.cloudflareaccess.com' }]) {
+    const response = await worker.fetch(new Request('https://example.workers.dev/api/auth/session', { headers: { 'Cf-Access-Jwt-Assertion': await token(overrides) } }), env);
+    assert.equal(response.status, 403);
+  }
+  const valid = await token();
+  const forged = valid.slice(0, valid.lastIndexOf('.') + 1) + 'AAAA';
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/auth/session', {headers: {'Cf-Access-Jwt-Assertion': forged}}), env)).status, 403);
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/auth/session', {headers: await adminHeaders()}), env)).status, 200);
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/workspace-state', {method:'DELETE', headers: {...await adminHeaders(), Origin:'https://other.example'}}), env)).status, 403);
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/product-albums'), env)).status, 200);
+});
+
+test('reconciled Worker retains AI, provider and CAD routes and rejects anonymous AI calls', async () => {
+  const env = createMockEnv();
+  const headers = await adminHeaders();
+  const status = await worker.fetch(new Request('https://example.workers.dev/api/providers/status', {headers}), env);
+  assert.equal(status.status, 200);
+  const providers = await status.json();
+  assert.equal(typeof providers.budget.monthlyBudgetUsd, 'number');
+  assert.equal(typeof providers.gemini.configured, 'boolean');
+  for (const route of ['/api/gemini/design-brief','/api/gemini/parse-measurements','/api/ai/editorial-buyer-deck','/api/ai/generate-image','/api/ai/trend-research','/api/cad-universal/vision-spec']) {
+    const anonymous = await worker.fetch(new Request('https://example.workers.dev'+route,{method:'POST'}),env);
+    assert.equal(anonymous.status,403,route);
+  }
+});
+test('presentation JSON round trip preserves browser contract', async () => {
+  const env = createMockEnv();
+  const headers = {...await adminHeaders(),'Content-Type':'application/json'};
+  const url = 'https://example.workers.dev/api/presentations/test-deck';
+  const body = {fileName:'deck.pdf',mimeType:'application/pdf',dataUrl:'data:application/pdf;base64,JVBERg=='};
+  assert.equal((await worker.fetch(new Request(url,{method:'PUT',headers,body:JSON.stringify(body)}),env)).status,200);
+  const response = await worker.fetch(new Request(url,{headers}),env);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).dataUrl,body.dataUrl);
+  assert.equal((await worker.fetch(new Request(url,{method:'DELETE',headers}),env)).status,200);
+  assert.equal((await worker.fetch(new Request(url,{headers}),env)).status,404);
 });

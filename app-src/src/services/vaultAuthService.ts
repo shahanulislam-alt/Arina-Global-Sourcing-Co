@@ -70,6 +70,8 @@ class VaultAuthService {
     const accounts = this.getAccounts();
     const existingIndex = accounts.findIndex((a) => a.email.toLowerCase() === email);
 
+    if (existingIndex !== -1) return { success: false, error: 'An account already exists. Please sign in.' };
+
     const newUser: VaultUserAccount = {
       id: `usr-${Date.now()}`,
       email,
@@ -80,12 +82,7 @@ class VaultAuthService {
       lastLoginAt: new Date().toISOString(),
     };
 
-    if (existingIndex !== -1) {
-      // Update existing account credentials
-      accounts[existingIndex] = newUser;
-    } else {
-      accounts.push(newUser);
-    }
+    accounts.push(newUser);
 
     this.saveAccounts(accounts);
     this.setCurrentUser(newUser);
@@ -152,6 +149,8 @@ class VaultAuthService {
       sessionStorage.setItem('arina_vault_auth', 'true');
       if (remember) {
         localStorage.setItem(ACTIVE_USER_SESSION_KEY, json);
+      } else {
+        localStorage.removeItem(ACTIVE_USER_SESSION_KEY);
       }
     } catch (err) {
       console.warn('Failed to set current user:', err);

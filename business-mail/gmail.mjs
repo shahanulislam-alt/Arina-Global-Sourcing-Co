@@ -1,6 +1,9 @@
 // Gmail send-only pilot. No Google refresh token or password is retained.
 // OAuth state and access tokens are authenticated-encrypted, short-lived, host-only cookies.
 const enc=new TextEncoder(),dec=new TextDecoder();
+// Reject redirects without relying on runtime support for redirect:"error".
+async function googleFetch(url,options){const r=await fetch(url,{...options,redirect:'manual'});if(r.status>=300&&r.status<400)throw new Error('Unexpected Google redirect');return r}
+
 const scope='https://www.googleapis.com/auth/gmail.send';
 const reply=(v,status=200,headers={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
@@ -43,15 +46,16 @@ export async function gmailRoute(req,e,user,login,smallJson){
   if(state.login!==login||state.mailbox!==user.address)return callbackResponse('identity_mismatch');
   if(u.searchParams.has('error'))return callbackResponse('cancelled');
   const code=u.searchParams.get('code');if(!code)return callbackResponse('code_missing');
+  let stage='token_network';
   try{
-   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:e.GMAIL_CLIENT_ID.trim(),client_secret:e.GMAIL_CLIENT_SECRET.trim(),redirect_uri:redirect,grant_type:'authorization_code',code_verifier:state.verifier}),redirect:'error'});
-   const t=await r.json();if(!r.ok){return callbackResponse(t.error==='invalid_client'?'client_secret_invalid':t.error==='invalid_grant'?'grant_invalid':t.error==='redirect_uri_mismatch'?'redirect_mismatch':'token_exchange_failed')}
+   const r=await googleFetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:e.GMAIL_CLIENT_ID.trim(),client_secret:e.GMAIL_CLIENT_SECRET.trim(),redirect_uri:redirect,grant_type:'authorization_code',code_verifier:state.verifier}).toString()});
+   stage='token_response';const t=await r.json();if(!r.ok){return callbackResponse(t.error==='invalid_client'?'client_secret_invalid':t.error==='invalid_grant'?'grant_invalid':t.error==='redirect_uri_mismatch'?'redirect_mismatch':'token_exchange_failed')}
    if(typeof t.access_token!=='string'||!Number.isFinite(t.expires_in)||t.expires_in<=60)return callbackResponse('token_invalid');
    if(!String(t.scope||'').split(/\s+/).includes(scope))return callbackResponse('scope_missing');
-   const profile=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token},redirect:'error'});const g=await profile.json();if(!profile.ok||g.email_verified!==true||typeof g.email!=='string')return callbackResponse('profile_unverified');if(g.email.trim().toLowerCase()!==login)return callbackResponse('identity_mismatch');
-   const ttl=Math.min(3500,Math.floor(t.expires_in)-30);const sealed=await seal({email:login,mailbox:user.address,token:t.access_token,exp:Date.now()+ttl*1000},e,'gmail-session');if(sealed.length>3800)return callbackResponse('session_too_large');
+   stage='profile_network';const profile=await googleFetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token}});stage='profile_response';const g=await profile.json();if(!profile.ok||g.email_verified!==true||typeof g.email!=='string')return callbackResponse('profile_unverified');if(g.email.trim().toLowerCase()!==login)return callbackResponse('identity_mismatch');
+   stage='session_create';const ttl=Math.min(3500,Math.floor(t.expires_in)-30);const sealed=await seal({email:login,mailbox:user.address,token:t.access_token,exp:Date.now()+ttl*1000},e,'gmail-session');if(sealed.length>3800)return callbackResponse('session_too_large');
    return callbackResponse('connected',cookie(SESSION,sealed,ttl));
-  }catch{return callbackResponse('callback_error')}
+  }catch{return callbackResponse(stage)}
  }
  if(p==='/api/gmail/send'&&m==='POST'){
   const s=await session(req,e,user,login);if(!s)return reply({error:'Connect Gmail before sending.'},401);
@@ -64,7 +68,7 @@ export async function gmailRoute(req,e,user,login,smallJson){
   if(!claim.meta.changes)return reply({error:'Draft was changed or already submitted. Check Gmail Sent before retrying.'},409);
   let result;
   try{
-   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({raw}),redirect:'error'});
+   const r=await googleFetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({raw})});
    if(!r.ok){
     if([400,401,403,429].includes(r.status)){await e.DB.prepare('DELETE FROM gmail_send_attempts WHERE message_id=? AND mailbox=?').bind(b.id,user.address).run();return reply({error:r.status===401?'Gmail session expired. Reconnect Gmail.':'Gmail rejected this message. Check recipient, permissions or sending limits.'},r.status===401?401:422)}
     throw Error('Delivery uncertain');

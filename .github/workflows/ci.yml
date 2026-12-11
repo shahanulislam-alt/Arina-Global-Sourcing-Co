@@ -25,6 +25,7 @@ jobs:
       - run: npm run build
         env:
           DISABLE_CLOUDFLARE_VITE: '1'
+      - run: npm run cf:build
   cad-python:
     runs-on: ubuntu-latest
     defaults:

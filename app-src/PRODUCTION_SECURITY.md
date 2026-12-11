@@ -10,3 +10,6 @@ The Cloudflare Worker requires a cryptographically verified Cloudflare Access ap
 6. KV read-modify-write is not transactional. Move shared orders/inquiries to transactional storage and large presentation files to object storage before multi-user commercial operation.
 
 See https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/ .
+
+## Reconciliation
+The Worker source was recovered from the live December 7 deployment source map and reconciled with the authorization gate, retaining its existing provider, presentation JSON and CAD API contracts. The Access application is configured for the two company domains. Actual provider calls and administrator OTP login require a live verification. Do not treat unverified desk hypotheses as sourced market research.

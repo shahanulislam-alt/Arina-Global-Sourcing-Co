@@ -156,3 +156,29 @@ test('private routes reject anonymous and forged credentials; public catalogue r
   assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/workspace-state', {method:'DELETE', headers: {...await adminHeaders(), Origin:'https://other.example'}}), env)).status, 403);
   assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/product-albums'), env)).status, 200);
 });
+
+test('reconciled Worker retains AI, provider and CAD routes and rejects anonymous AI calls', async () => {
+  const env = createMockEnv();
+  const headers = await adminHeaders();
+  const status = await worker.fetch(new Request('https://example.workers.dev/api/providers/status', {headers}), env);
+  assert.equal(status.status, 200);
+  const providers = await status.json();
+  assert.equal(typeof providers.budget.monthlyBudgetUsd, 'number');
+  assert.equal(typeof providers.gemini.configured, 'boolean');
+  for (const route of ['/api/gemini/design-brief','/api/gemini/parse-measurements','/api/ai/editorial-buyer-deck','/api/ai/generate-image','/api/ai/trend-research','/api/cad-universal/vision-spec']) {
+    const anonymous = await worker.fetch(new Request('https://example.workers.dev'+route,{method:'POST'}),env);
+    assert.equal(anonymous.status,403,route);
+  }
+});
+test('presentation JSON round trip preserves browser contract', async () => {
+  const env = createMockEnv();
+  const headers = {...await adminHeaders(),'Content-Type':'application/json'};
+  const url = 'https://example.workers.dev/api/presentations/test-deck';
+  const body = {fileName:'deck.pdf',mimeType:'application/pdf',dataUrl:'data:application/pdf;base64,JVBERg=='};
+  assert.equal((await worker.fetch(new Request(url,{method:'PUT',headers,body:JSON.stringify(body)}),env)).status,200);
+  const response = await worker.fetch(new Request(url,{headers}),env);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).dataUrl,body.dataUrl);
+  assert.equal((await worker.fetch(new Request(url,{method:'DELETE',headers}),env)).status,200);
+  assert.equal((await worker.fetch(new Request(url,{headers}),env)).status,404);
+});

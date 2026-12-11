@@ -1,3 +1,5 @@
+import { verifyAdmin, type AccessConfig } from './accessAuth';
+
 interface KVNamespaceBinding {
   get(key: string, type?: 'text'): Promise<string | null>;
   get<T = unknown>(key: string, type: 'json'): Promise<T | null>;
@@ -9,7 +11,7 @@ interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
-export interface WorkerEnv {
+export interface WorkerEnv extends AccessConfig {
   ASSETS: AssetsFetcher;
   ARINA_KV: KVNamespaceBinding;
   NODE_ENV?: string;
@@ -89,6 +91,25 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     });
   }
 
+  // Only the catalogue, public inquiry submission and health endpoint are public.
+  const publicRoute = (path === '/api/product-albums' && method === 'GET') ||
+    (path === '/api/inquiries' && method === 'POST');
+  let adminEmail: string | null = null;
+  if (!publicRoute) {
+    adminEmail = await verifyAdmin(request, env);
+    if (!adminEmail) return jsonResponse({ error: 'Administrator authentication required.' }, 403);
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== url.origin) return jsonResponse({ error: 'Cross-origin write denied.' }, 403);
+    }
+  }
+  if (path === '/api/auth/session' && method === 'GET') {
+    return jsonResponse({ email: adminEmail, role: 'Administrator' });
+  }
+  if (path === '/api/auth/login' && method === 'GET') {
+    return new Response(null, { status: 302, headers: { Location: '/?portal=1', 'Cache-Control': 'no-store' } });
+  }
+
   // -----------------------------------------------------------
   // Product Albums (Admin-only PUT, Public GET, 20 slots/cat)
   // -----------------------------------------------------------
@@ -110,7 +131,6 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     }
     return jsonResponse({
       updatedAt: meta.updatedAt || '',
-      updatedBy: meta.updatedBy,
       albums,
     });
   }
@@ -122,13 +142,7 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
       return jsonResponse({ error: 'Invalid product category id.' }, 400);
     }
 
-    const adminEmail = String(request.headers.get('x-arina-admin-email') || '').trim();
-    if (!adminEmail || !isValidEmail(adminEmail)) {
-      return jsonResponse(
-        { error: 'Only authenticated Admin Panel users can update product albums.' },
-        403
-      );
-    }
+    if (!adminEmail) return jsonResponse({ error: 'Administrator authentication required.' }, 403);
 
     const body = (await request.json().catch(() => null)) as { slots?: unknown } | null;
     const rawSlots = body?.slots;
@@ -262,8 +276,8 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const contactName = String(body.contactName || '').trim();
       const email = String(body.email || '').trim();
-      if (!contactName || !email) {
-        return jsonResponse({ error: 'Contact name and email are required.' }, 400);
+      if (!contactName || !isValidEmail(email) || contactName.length > 200 || email.length > 254) {
+        return jsonResponse({ error: 'A contact name and valid email are required.' }, 400);
       }
 
       const record: InquiryRecord = {
@@ -321,7 +335,10 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
       });
     }
     if (method === 'PUT') {
+      const maxBytes = 15 * 1024 * 1024;
+      if (Number(request.headers.get('Content-Length')) > maxBytes) return jsonResponse({ error: 'Presentation exceeds 15 MiB.' }, 413);
       const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length > maxBytes) return jsonResponse({ error: 'Presentation exceeds 15 MiB.' }, 413);
       let binary = '';
       const chunk = 0x8000;
       for (let i = 0; i < bytes.length; i += chunk) {
@@ -395,7 +412,7 @@ export default {
           })
         );
         return jsonResponse(
-          { error: err instanceof Error ? err.message : 'Internal Worker Error' },
+          { error: 'Internal Worker Error' },
           500
         );
       }

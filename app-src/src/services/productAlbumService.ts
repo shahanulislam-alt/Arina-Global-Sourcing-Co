@@ -115,17 +115,12 @@ export const productAlbumService = {
     }
 
     const normalized = normalizeAlbumSlots(category, slots);
-    const localMap = readLocalMap();
-    localMap[category.id] = normalized;
-    writeLocalMap(localMap);
-
     try {
       const res = await fetch(`/api/product-albums/${encodeURIComponent(category.id)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-arina-admin-email': adminEmail.trim(),
-        },
+         },
         body: JSON.stringify({ slots: normalized }),
       });
 
@@ -138,6 +133,9 @@ export const productAlbumService = {
         };
       }
 
+      const localMap = readLocalMap();
+      localMap[category.id] = normalized;
+      writeLocalMap(localMap);
       return {
         ok: true,
         slots: normalized,
@@ -145,9 +143,9 @@ export const productAlbumService = {
       };
     } catch {
       return {
-        ok: true,
+        ok: false,
         slots: normalized,
-        message: `Saved locally (${normalized.filter((s) => Boolean(s.imageUrl)).length}/20 pictures).`,
+        message: 'Publishing failed. Check your connection and secure administrator session, then retry.',
       };
     }
   },

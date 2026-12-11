@@ -109,6 +109,7 @@ class WorkspaceSyncService {
         }
         if (Object.keys(localOnly).length > 0) {
           await this.pushRecords(localOnly);
+          if (this.status.state === 'offline') return { hydrated: didHydrate };
         }
 
         const totalKeys = Object.keys(this.collectLocalRecords()).length;
@@ -137,8 +138,8 @@ class WorkspaceSyncService {
     }
   }
 
-  public installAutoSync(): void {
-    if (typeof window === 'undefined' || this.installed) return;
+  public installAutoSync(): () => void {
+    if (typeof window === 'undefined' || this.installed) return () => {};
     this.installed = true;
 
     const proto = Storage.prototype;
@@ -149,6 +150,7 @@ class WorkspaceSyncService {
     proto.setItem = function (key: string, value: string) {
       origSetItem.call(this, key, value);
       if (this === window.localStorage && !self.isHydrating && isSyncableKey(key)) {
+        delete self.pendingRemovals[key];
         self.scheduleSync();
       }
     };
@@ -158,6 +160,14 @@ class WorkspaceSyncService {
       if (this === window.localStorage && !self.isHydrating && isSyncableKey(key)) {
         self.scheduleSync({ [key]: null });
       }
+    };
+    return () => {
+      proto.setItem = origSetItem;
+      proto.removeItem = origRemoveItem;
+      if (self.debounceTimer !== null) window.clearTimeout(self.debounceTimer);
+      self.debounceTimer = null;
+      self.pendingRemovals = {};
+      self.installed = false;
     };
   }
 
@@ -216,7 +226,11 @@ class WorkspaceSyncService {
   public async resetServerStore(): Promise<void> {
     if (typeof window === 'undefined') return;
     try {
-      await fetch('/api/workspace-state', { method: 'DELETE' });
+      const response = await fetch('/api/workspace-state', { method: 'DELETE' });
+      if (!response.ok) {
+        this.emit({ state: 'offline' });
+        return;
+      }
       this.isHydrating = true;
       try {
         localStorage.removeItem(LAST_SYNC_KEY);
@@ -225,7 +239,7 @@ class WorkspaceSyncService {
       }
       this.emit({ state: 'synced', lastSyncedAt: new Date().toISOString(), recordCount: 0 });
     } catch {
-      // ignore if offline
+      this.emit({ state: 'offline' });
     }
   }
 

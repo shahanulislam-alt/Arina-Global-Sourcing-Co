@@ -16,13 +16,19 @@ const getCookie=(req,name)=>(req.headers.get('Cookie')||'').split(';').map(x=>x.
 async function key(e){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode(e.GMAIL_SESSION_KEY)),{name:'AES-GCM'},false,['encrypt','decrypt'])}
 async function seal(value,e,purpose){const iv=crypto.getRandomValues(new Uint8Array(12));const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(purpose)},await key(e),enc.encode(JSON.stringify(value))));const bytes=new Uint8Array(iv.length+encrypted.length);bytes.set(iv);bytes.set(encrypted,iv.length);return url64(bytes)}
 async function open(value,e,purpose){try{if(!value||value.length>3900)return null;const b=un64(value);return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc.encode(purpose)},await key(e),b.slice(12))))}catch{return null}}
-const validAddress=s=>typeof s==='string'&&s.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(s);
-export function buildMime({sender,recipient,subject,body}){
+import {validAddress,addressList,filesForMail} from './compose.mjs';
+export function buildMime({sender,recipient,subject,body,cc='',bcc='',attachments='[]'}){
  if(!validAddress(sender)||!validAddress(recipient)||typeof subject!=='string'||/[\r\n]/.test(subject)||subject.length>300||typeof body!=='string'||body.length>50000)throw Error('Invalid email fields');
  // RFC 2047 encoded words folded at safe UTF-8 character boundaries.
  let words=[],chunk='',length=0;for(const char of subject){const n=enc.encode(char).length;if(length+n>42){words.push('=?UTF-8?B?'+b64(enc.encode(chunk))+'?=');chunk='';length=0}chunk+=char;length+=n}if(chunk)words.push('=?UTF-8?B?'+b64(enc.encode(chunk))+'?=');
  const body64=b64(enc.encode(body.replace(/\r?\n/g,'\r\n'))).match(/.{1,76}/g)?.join('\r\n')||'';
- return url64(enc.encode(['From: '+sender,'To: '+recipient,'Subject: '+words.join('\r\n '),'Date: '+new Date().toUTCString(),'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',body64].join('\r\n')));
+ const copy=addressList(cc),blind=addressList(bcc),files=filesForMail(typeof attachments==='string'?JSON.parse(attachments):attachments);
+ const headers=['From: '+sender,'To: '+recipient,...(copy?['Cc: '+copy]:[]),...(blind?['Bcc: '+blind]:[]),'Subject: '+words.join('\r\n '),'Date: '+new Date().toUTCString(),'MIME-Version: 1.0'];
+ const plain=['Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',body64];
+ if(!files.length)return url64(enc.encode([...headers,...plain].join('\r\n')));
+ const boundary='arina-'+random();const parts=[...headers,'Content-Type: multipart/mixed; boundary="'+boundary+'"','','--'+boundary,...plain];
+ for(const a of files){const name=a.name.replace(/[^A-Za-z0-9._ -]/g,'_');const utf=encodeURIComponent(a.name).replace(/['()*]/g,x=>'%'+x.charCodeAt(0).toString(16).toUpperCase());parts.push('--'+boundary,'Content-Type: '+a.type,'Content-Transfer-Encoding: base64','Content-Disposition: attachment; filename="'+name+'"; filename*=UTF-8\'\''+utf,'',a.data.match(/.{1,76}/g).join('\r\n'))}
+ parts.push('--'+boundary+'--','');return url64(enc.encode(parts.join('\r\n')));
 }
 const STATE='__Host-arina-gmail-state',SESSION='__Host-arina-gmail-session';
 function callbackResponse(result,sessionCookie){const h=new Headers({'Location':'/?gmail='+result,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});h.append('Set-Cookie',cookie(STATE,'',0));if(sessionCookie)h.append('Set-Cookie',sessionCookie);return new Response(null,{status:303,headers:h})}
@@ -61,10 +67,10 @@ export async function gmailRoute(req,e,user,login,smallJson){
   const s=await session(req,e,user,login);if(!s)return reply({error:'Connect Gmail before sending.'},401);
   let b;try{b=await smallJson(req)}catch{return reply({error:'Invalid request'},400)}
   if(typeof b?.id!=='string'||!/^[a-f0-9-]{36}$/.test(b.id))return reply({error:'Invalid draft ID'},400);
-  const row=await e.DB.prepare("SELECT id,recipient,subject,body FROM messages WHERE id=? AND mailbox=? AND folder='drafts'").bind(b.id,user.address).first();if(!row)return reply({error:'Draft not found'},404);
+  const row=await e.DB.prepare("SELECT id,recipient,subject,body,cc,bcc,attachments FROM messages WHERE id=? AND mailbox=? AND folder='drafts'").bind(b.id,user.address).first();if(!row)return reply({error:'Draft not found'},404);
   let raw;try{raw=buildMime({...row,sender:s.email})}catch{return reply({error:'Invalid recipient, subject or message'},400)}
   const now=new Date().toISOString();
-  const claim=await e.DB.prepare("INSERT OR IGNORE INTO gmail_send_attempts(message_id,mailbox,status,created_at) SELECT id,mailbox,'sending',? FROM messages WHERE id=? AND mailbox=? AND folder='drafts' AND recipient=? AND subject=? AND body=?").bind(now,b.id,user.address,row.recipient,row.subject,row.body).run();
+  const claim=await e.DB.prepare("INSERT OR IGNORE INTO gmail_send_attempts(message_id,mailbox,status,created_at) SELECT id,mailbox,'sending',? FROM messages WHERE id=? AND mailbox=? AND folder='drafts' AND recipient=? AND subject=? AND body=? AND cc=? AND bcc=? AND attachments=?").bind(now,b.id,user.address,row.recipient,row.subject,row.body,row.cc,row.bcc,row.attachments).run();
   if(!claim.meta.changes)return reply({error:'Draft was changed or already submitted. Check Gmail Sent before retrying.'},409);
   let result;
   try{

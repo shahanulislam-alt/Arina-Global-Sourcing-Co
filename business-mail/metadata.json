@@ -1,0 +1,26 @@
+{
+  "main_module": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "bindings": [
+    {
+      "name": "DB",
+      "type": "d1",
+      "id": "24277af5-8e75-4b42-8239-e4db34f2cb23"
+    },
+    {
+      "name": "MAIL_HOST",
+      "type": "plain_text",
+      "text": "mail.arinaglobalsourcing.com"
+    },
+    {
+      "name": "ACCESS_TEAM_DOMAIN",
+      "type": "plain_text",
+      "text": "https://arina-stock-ai-analysis-pages.cloudflareaccess.com"
+    },
+    {
+      "name": "ACCESS_AUD",
+      "type": "plain_text",
+      "text": "26ce9ccf83293c36a20f4100abea2abb9e79efaff3ab6ea4e919761bd1bec77c"
+    }
+  ]
+}

@@ -182,3 +182,27 @@ test('presentation JSON round trip preserves browser contract', async () => {
   assert.equal((await worker.fetch(new Request(url,{method:'DELETE',headers}),env)).status,200);
   assert.equal((await worker.fetch(new Request(url,{headers}),env)).status,404);
 });
+
+test('login accepts a valid application cookie even when assertion header is stale', async () => {
+  const env = createMockEnv();
+  const good = await token();
+  const wrong = await token({aud:['another-app']});
+  const req = new Request('https://example.workers.dev/api/auth/login', {
+    headers: {'Cf-Access-Jwt-Assertion':wrong, Cookie:'CF_Authorization='+wrong+'; CF_Authorization='+encodeURIComponent(good)}
+  });
+  const response = await worker.fetch(req,env);
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get('location'),'/?portal=1');
+  const session = await worker.fetch(new Request('https://example.workers.dev/api/auth/session',{headers:{Cookie:'CF_Authorization='+good}}),env);
+  assert.equal(session.status,200);
+  assert.equal((await session.json()).email,email);
+});
+test('login failure is actionable but never bypasses signature checks', async () => {
+  const env = createMockEnv();
+  const response = await worker.fetch(new Request('https://example.workers.dev/api/auth/login'),env);
+  assert.equal(response.status,403);
+  const body = await response.text();
+  assert.match(body,/token_missing/);
+  assert.match(body,/Secure sign-in could not be completed/);
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/workspace-state'),env)).status,403);
+});

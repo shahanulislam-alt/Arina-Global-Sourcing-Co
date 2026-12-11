@@ -1,4 +1,4 @@
-import { verifyAdmin, type AccessConfig } from './accessAuth';
+import { verifyAdminDetailed, type AccessConfig } from './accessAuth';
 
 interface KVNamespaceBinding {
   get(key: string, type?: 'text'): Promise<string | null>;
@@ -422,8 +422,16 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     (path === '/api/inquiries' && method === 'POST');
   let adminEmail: string | null = null;
   if (!publicRoute) {
-    adminEmail = await verifyAdmin(request, env);
-    if (!adminEmail) return jsonResponse({ error: 'Administrator authentication required.' }, 403);
+    const verified = await verifyAdminDetailed(request, env);
+    adminEmail = verified.email;
+    if (!adminEmail) {
+      if (path === '/api/auth/login') {
+        // Fixed reason codes only. Never expose or log any token, cookie or claim.
+        console.warn(JSON.stringify({ event: 'admin_login_validation_failed', reason: verified.reason }));
+        return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arina Global Sourcing | Secure sign-in</title></head><body style="font-family:system-ui;padding:2rem;max-width:42rem;margin:auto;color:#102746"><h1>Secure sign-in could not be completed</h1><p>Your Cloudflare session could not be validated by the application. Your company records remain protected.</p><p>Reference: <code>${verified.reason}</code></p><p><a href="/cdn-cgi/access/logout">Sign out and restart authentication</a></p><p><a href="/?portal=1">Return to administrator portal</a></p></body></html>`, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" } });
+      }
+      return jsonResponse({ error: 'Administrator authentication required.' }, 403);
+    }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       const origin = request.headers.get('Origin');
       if (origin && origin !== url.origin) return jsonResponse({ error: 'Cross-origin write denied.' }, 403);

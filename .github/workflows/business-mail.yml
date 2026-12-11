@@ -1,0 +1,17 @@
+name: Business Mail pilot checks
+on:
+  push:
+    branches: ['project/arina-business-mail']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check business-mail/worker.mjs
+      - run: node --test business-mail/worker.test.mjs

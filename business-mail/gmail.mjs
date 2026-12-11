@@ -1,0 +1,78 @@
+// Gmail send-only pilot. No Google refresh token or password is retained.
+// OAuth state and access tokens are authenticated-encrypted, short-lived, host-only cookies.
+const enc=new TextEncoder(),dec=new TextDecoder();
+const scope='https://www.googleapis.com/auth/gmail.send';
+const reply=(v,status=200,headers={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
+const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
+const url64=bytes=>b64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),x=>x.charCodeAt(0));
+const random=()=>url64(crypto.getRandomValues(new Uint8Array(32)));
+const configured=e=>typeof e.GMAIL_CLIENT_ID==='string'&&e.GMAIL_CLIENT_ID.endsWith('.apps.googleusercontent.com')&&typeof e.GMAIL_CLIENT_SECRET==='string'&&e.GMAIL_CLIENT_SECRET.length>10&&typeof e.GMAIL_SESSION_KEY==='string'&&e.GMAIL_SESSION_KEY.length>=32;
+const cookie=(name,value,max)=>name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+max;
+const getCookie=(req,name)=>(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='))?.slice(name.length+1);
+async function key(e){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode(e.GMAIL_SESSION_KEY)),{name:'AES-GCM'},false,['encrypt','decrypt'])}
+async function seal(value,e,purpose){const iv=crypto.getRandomValues(new Uint8Array(12));const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(purpose)},await key(e),enc.encode(JSON.stringify(value))));const bytes=new Uint8Array(iv.length+encrypted.length);bytes.set(iv);bytes.set(encrypted,iv.length);return url64(bytes)}
+async function open(value,e,purpose){try{if(!value||value.length>3900)return null;const b=un64(value);return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:enc.encode(purpose)},await key(e),b.slice(12))))}catch{return null}}
+const validAddress=s=>typeof s==='string'&&s.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(s);
+export function buildMime({sender,recipient,subject,body}){
+ if(!validAddress(sender)||!validAddress(recipient)||typeof subject!=='string'||/[\r\n]/.test(subject)||subject.length>300||typeof body!=='string'||body.length>50000)throw Error('Invalid email fields');
+ // RFC 2047 encoded words folded at safe UTF-8 character boundaries.
+ let words=[],chunk='',length=0;for(const char of subject){const n=enc.encode(char).length;if(length+n>42){words.push('=?UTF-8?B?'+b64(enc.encode(chunk))+'?=');chunk='';length=0}chunk+=char;length+=n}if(chunk)words.push('=?UTF-8?B?'+b64(enc.encode(chunk))+'?=');
+ const body64=b64(enc.encode(body.replace(/\r?\n/g,'\r\n'))).match(/.{1,76}/g)?.join('\r\n')||'';
+ return url64(enc.encode(['From: '+sender,'To: '+recipient,'Subject: '+words.join('\r\n '),'Date: '+new Date().toUTCString(),'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',body64].join('\r\n')));
+}
+const STATE='__Host-arina-gmail-state',SESSION='__Host-arina-gmail-session';
+function callbackResponse(result,sessionCookie){const h=new Headers({'Location':'/?gmail='+result,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});h.append('Set-Cookie',cookie(STATE,'',0));if(sessionCookie)h.append('Set-Cookie',sessionCookie);return new Response(null,{status:303,headers:h})}
+async function session(req,e,user,login){if(!configured(e))return null;const s=await open(getCookie(req,SESSION),e,'gmail-session');return s&&s.exp>Date.now()&&s.mailbox===user.address&&s.email===login&&typeof s.token==='string'?s:null}
+export async function gmailRoute(req,e,user,login,smallJson){
+ const u=new URL(req.url),p=u.pathname,m=req.method;
+ if(!p.startsWith('/api/gmail/')&&p!=='/oauth/google/callback')return null;
+ const ready=configured(e);
+ if(p==='/api/gmail/status'&&m==='GET'){const s=await session(req,e,user,login);return reply({configured:ready,connected:!!s,email:s?.email||null,mode:'send-only',domainReceiving:false})}
+ if(p==='/api/gmail/disconnect'&&m==='POST')return reply({ok:true},200,{'Set-Cookie':cookie(SESSION,'',0)});
+ if(!ready)return reply({error:'Gmail OAuth is not configured. Administrator setup required.'},503);
+ const redirect='https://'+e.MAIL_HOST+'/oauth/google/callback';
+ if(p==='/api/gmail/connect'&&m==='POST'){
+  const state=random(),verifier=random(),challenge=url64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));
+  const params=new URLSearchParams({client_id:e.GMAIL_CLIENT_ID,redirect_uri:redirect,response_type:'code',scope:'openid email '+scope,state,code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'select_account consent',login_hint:login});
+  return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+params},200,{'Set-Cookie':cookie(STATE,await seal({state,verifier,login,mailbox:user.address,exp:Date.now()+600000},e,'gmail-state'),600)});
+ }
+ if(p==='/oauth/google/callback'&&m==='GET'){
+  const state=await open(getCookie(req,STATE),e,'gmail-state');
+  if(!state||state.exp<=Date.now()||state.login!==login||state.mailbox!==user.address||state.state!==u.searchParams.get('state'))return callbackResponse('failed');
+  if(u.searchParams.has('error'))return callbackResponse('cancelled');
+  const code=u.searchParams.get('code');if(!code)return callbackResponse('failed');
+  try{
+   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:e.GMAIL_CLIENT_ID,client_secret:e.GMAIL_CLIENT_SECRET,redirect_uri:redirect,grant_type:'authorization_code',code_verifier:state.verifier}),redirect:'error'});
+   const t=await r.json();if(!r.ok||typeof t.access_token!=='string'||!String(t.scope||'').split(' ').includes(scope)||!Number.isFinite(t.expires_in)||t.expires_in<=60)return callbackResponse('failed');
+   const profile=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token},redirect:'error'});const g=await profile.json();if(!profile.ok||g.email_verified!==true||typeof g.email!=='string'||g.email.toLowerCase()!==login)return callbackResponse('failed');
+   const ttl=Math.min(3500,Math.floor(t.expires_in)-30);const sealed=await seal({email:login,mailbox:user.address,token:t.access_token,exp:Date.now()+ttl*1000},e,'gmail-session');if(sealed.length>3800)return callbackResponse('failed');
+   return callbackResponse('connected',cookie(SESSION,sealed,ttl));
+  }catch{return callbackResponse('failed')}
+ }
+ if(p==='/api/gmail/send'&&m==='POST'){
+  const s=await session(req,e,user,login);if(!s)return reply({error:'Connect Gmail before sending.'},401);
+  let b;try{b=await smallJson(req)}catch{return reply({error:'Invalid request'},400)}
+  if(typeof b?.id!=='string'||!/^[a-f0-9-]{36}$/.test(b.id))return reply({error:'Invalid draft ID'},400);
+  const row=await e.DB.prepare("SELECT id,recipient,subject,body FROM messages WHERE id=? AND mailbox=? AND folder='drafts'").bind(b.id,user.address).first();if(!row)return reply({error:'Draft not found'},404);
+  let raw;try{raw=buildMime({...row,sender:s.email})}catch{return reply({error:'Invalid recipient, subject or message'},400)}
+  const now=new Date().toISOString();
+  const claim=await e.DB.prepare("INSERT OR IGNORE INTO gmail_send_attempts(message_id,mailbox,status,created_at) SELECT id,mailbox,'sending',? FROM messages WHERE id=? AND mailbox=? AND folder='drafts' AND recipient=? AND subject=? AND body=?").bind(now,b.id,user.address,row.recipient,row.subject,row.body).run();
+  if(!claim.meta.changes)return reply({error:'Draft was changed or already submitted. Check Gmail Sent before retrying.'},409);
+  let result;
+  try{
+   const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({raw}),redirect:'error'});
+   if(!r.ok){
+    if([400,401,403,429].includes(r.status)){await e.DB.prepare('DELETE FROM gmail_send_attempts WHERE message_id=? AND mailbox=?').bind(b.id,user.address).run();return reply({error:r.status===401?'Gmail session expired. Reconnect Gmail.':'Gmail rejected this message. Check recipient, permissions or sending limits.'},r.status===401?401:422)}
+    throw Error('Delivery uncertain');
+   }
+   result=await r.json();if(typeof result.id!=='string'||!result.id)throw Error('Delivery uncertain');
+  }catch{
+   await e.DB.prepare("UPDATE gmail_send_attempts SET status='unknown' WHERE message_id=? AND mailbox=?").bind(b.id,user.address).run();
+   return reply({error:'Delivery outcome is uncertain. Check Gmail Sent before creating another draft. Automatic retry is disabled.'},502)
+  }
+  try{await e.DB.batch([e.DB.prepare("UPDATE gmail_send_attempts SET status='sent',provider_id=? WHERE message_id=? AND mailbox=?").bind(result.id,b.id,user.address),e.DB.prepare("UPDATE messages SET folder='sent',sender=?,updated_at=? WHERE id=? AND mailbox=? AND folder='drafts'").bind(s.email,new Date().toISOString(),b.id,user.address)])}catch{return reply({error:'Gmail accepted the message, but the local Sent folder could not update. Check Gmail Sent; do not resend.'},502)}
+  return reply({ok:true,providerId:result.id,sender:s.email});
+ }
+ return reply({error:'Not found'},404);
+}

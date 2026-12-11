@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS gmail_send_attempts (message_id TEXT PRIMARY KEY REFERENCES messages(id), mailbox TEXT NOT NULL REFERENCES mailboxes(address), status TEXT NOT NULL CHECK(status IN ('sending','sent','unknown')), created_at TEXT NOT NULL, provider_id TEXT);

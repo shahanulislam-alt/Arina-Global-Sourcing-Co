@@ -4,7 +4,7 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 // Reject redirects without relying on runtime support for redirect:"error".
 async function googleFetch(url,options){const r=await fetch(url,{...options,redirect:'manual'});if(r.status>=300&&r.status<400)throw new Error('Unexpected Google redirect');return r}
 
-const scope='https://www.googleapis.com/auth/gmail.send';
+const scope='https://www.googleapis.com/auth/gmail.send',readScope='https://www.googleapis.com/auth/gmail.readonly';
 const reply=(v,status=200,headers={})=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const b64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
 const url64=bytes=>b64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -33,18 +33,31 @@ export function buildMime({sender,recipient,subject,body,cc='',bcc='',attachment
 const STATE='__Host-arina-gmail-state',SESSION='__Host-arina-gmail-session';
 function callbackResponse(result,sessionCookie){const h=new Headers({'Location':'/?gmail='+result,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});h.append('Set-Cookie',cookie(STATE,'',0));if(sessionCookie)h.append('Set-Cookie',sessionCookie);return new Response(null,{status:303,headers:h})}
 async function session(req,e,user,login){if(!configured(e))return null;const s=await open(getCookie(req,SESSION),e,'gmail-session');return s&&s.exp>Date.now()&&s.mailbox===user.address&&s.email===login&&typeof s.token==='string'?s:null}
+// Read-only, on-demand inbox: never store provider messages or HTML in D1.
+const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id);
+const mailHeader=(m,name)=>String((m.payload?.headers||[]).find(x=>String(x.name).toLowerCase()===name)?.value||'').slice(0,1500);
+function bareAddress(s){const m=s.match(/<([^<>]+)>\s*$/);const a=(m?m[1]:s).trim();return validAddress(a)?a:''}
+export function previewMessage(m,full=false){
+ const sender=mailHeader(m,'from'),replyAddress=bareAddress(mailHeader(m,'reply-to'))||bareAddress(sender),snippet=String(m.snippet||'').slice(0,1200);
+ let text='',hasAttachments=false;
+ if(full){const walk=(part,depth=0)=>{if(!part||depth>8)return;if(part.filename||part.body?.attachmentId){hasAttachments=true;return}if(part.mimeType==='text/plain'&&typeof part.body?.data==='string'&&part.body.data.length<=200000&&text.length<50000){try{text+=(text?'\n':'')+dec.decode(un64(part.body.data))}catch{}}for(const child of (part.parts||[]).slice(0,30))walk(child,depth+1)};walk(m.payload)}
+ return {id:m.id,sender,replyAddress,recipient:mailHeader(m,'to'),subject:mailHeader(m,'subject'),date:mailHeader(m,'date'),snippet,...(full?{body:text.slice(0,50000),previewOnly:!text,hasAttachments}:{})}
+}
+async function gmailRead(s,path){const r=await googleFetch('https://gmail.googleapis.com/gmail/v1/users/me/'+path,{headers:{Authorization:'Bearer '+s.token}});if(!r.ok)throw Error(r.status===401?'Gmail session expired. Reconnect Gmail with inbox access.':'Gmail inbox unavailable. Verify read-only permission or try again.');return r.json()}
+
 export async function gmailRoute(req,e,user,login,smallJson){
  const u=new URL(req.url),p=u.pathname,m=req.method;
  if(!p.startsWith('/api/gmail/')&&p!=='/oauth/google/callback')return null;
  const ready=configured(e);
- if(p==='/api/gmail/status'&&m==='GET'){const s=await session(req,e,user,login);return reply({configured:ready,connected:!!s,email:s?.email||null,mode:'send-only',domainReceiving:false,login})}
+ if(p==='/api/gmail/status'&&m==='GET'){const s=await session(req,e,user,login);return reply({configured:ready,connected:!!s,email:s?.email||null,mode:s?.read?'send-and-read':'send-only',domainReceiving:false,login,readConnected:!!s?.read})}
  if(p==='/api/gmail/disconnect'&&m==='POST')return reply({ok:true},200,{'Set-Cookie':cookie(SESSION,'',0)});
  if(!ready)return reply({error:'Gmail OAuth is not configured. Administrator setup required.'},503);
  const redirect='https://'+e.MAIL_HOST+'/oauth/google/callback';
  if(p==='/api/gmail/connect'&&m==='POST'){
+  let requested;try{requested=await smallJson(req)}catch{return reply({error:'Invalid request'},400)}const readInbox=requested?.readInbox===true;
   const state=random(),verifier=random(),challenge=url64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));
-  const params=new URLSearchParams({client_id:e.GMAIL_CLIENT_ID.trim(),redirect_uri:redirect,response_type:'code',scope:'openid email '+scope,state,code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'select_account consent',login_hint:login});
-  return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+params},200,{'Set-Cookie':cookie(STATE,await seal({state,verifier,login,mailbox:user.address,exp:Date.now()+600000},e,'gmail-state'),600)});
+  const params=new URLSearchParams({client_id:e.GMAIL_CLIENT_ID.trim(),redirect_uri:redirect,response_type:'code',scope:'openid email '+scope+(readInbox?' '+readScope:''),state,code_challenge:challenge,code_challenge_method:'S256',access_type:'online',prompt:'select_account consent',login_hint:login});
+  return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+params},200,{'Set-Cookie':cookie(STATE,await seal({state,verifier,login,readInbox,mailbox:user.address,exp:Date.now()+600000},e,'gmail-state'),600)});
  }
  if(p==='/oauth/google/callback'&&m==='GET'){
   const state=await open(getCookie(req,STATE),e,'gmail-state');
@@ -57,11 +70,24 @@ export async function gmailRoute(req,e,user,login,smallJson){
    const r=await googleFetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:e.GMAIL_CLIENT_ID.trim(),client_secret:e.GMAIL_CLIENT_SECRET.trim(),redirect_uri:redirect,grant_type:'authorization_code',code_verifier:state.verifier}).toString()});
    stage='token_response';const t=await r.json();if(!r.ok){return callbackResponse(t.error==='invalid_client'?'client_secret_invalid':t.error==='invalid_grant'?'grant_invalid':t.error==='redirect_uri_mismatch'?'redirect_mismatch':'token_exchange_failed')}
    if(typeof t.access_token!=='string'||!Number.isFinite(t.expires_in)||t.expires_in<=60)return callbackResponse('token_invalid');
-   if(!String(t.scope||'').split(/\s+/).includes(scope))return callbackResponse('scope_missing');
+   const granted=String(t.scope||'').split(/\s+/);if(!granted.includes(scope))return callbackResponse('scope_missing');if(state.readInbox&&!granted.includes(readScope))return callbackResponse('read_scope_missing');
    stage='profile_network';const profile=await googleFetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+t.access_token}});stage='profile_response';const g=await profile.json();if(!profile.ok||g.email_verified!==true||typeof g.email!=='string')return callbackResponse('profile_unverified');if(g.email.trim().toLowerCase()!==login)return callbackResponse('identity_mismatch');
-   stage='session_create';const ttl=Math.min(3500,Math.floor(t.expires_in)-30);const sealed=await seal({email:login,mailbox:user.address,token:t.access_token,exp:Date.now()+ttl*1000},e,'gmail-session');if(sealed.length>3800)return callbackResponse('session_too_large');
+   stage='session_create';const ttl=Math.min(3500,Math.floor(t.expires_in)-30);const sealed=await seal({email:login,mailbox:user.address,token:t.access_token,read:!!state.readInbox&&granted.includes(readScope),exp:Date.now()+ttl*1000},e,'gmail-session');if(sealed.length>3800)return callbackResponse('session_too_large');
    return callbackResponse('connected',cookie(SESSION,sealed,ttl));
   }catch{return callbackResponse(stage)}
+ }
+ if((p==='/api/gmail/inbox'||p.startsWith('/api/gmail/inbox/'))&&m==='GET'){
+  const s=await session(req,e,user,login);if(!s?.read)return reply({error:'Connect Gmail with inbox access first.'},403);
+  try{if(p==='/api/gmail/inbox'){
+   const q=new URLSearchParams({labelIds:'INBOX',maxResults:'10'});const page=u.searchParams.get('page');if(page&&page.length<=500)q.set('pageToken',page);
+   const data=await gmailRead(s,'messages?'+q);const rows=await Promise.all((data.messages||[]).slice(0,10).filter(x=>validId(x.id)).map(x=>gmailRead(s,'messages/'+encodeURIComponent(x.id)+'?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date').then(m=>previewMessage(m))));
+   return reply({messages:rows,nextPage:typeof data.nextPageToken==='string'?data.nextPageToken:null});
+  }
+  const id=p.slice('/api/gmail/inbox/'.length);if(!validId(id))return reply({error:'Invalid message ID'},400);
+  const info=await gmailRead(s,'messages/'+encodeURIComponent(id)+'?format=metadata&fields=id,sizeEstimate,payload(headers),snippet');
+  if(Number(info.sizeEstimate)>500000)return reply({...previewMessage(info,true),previewOnly:true,hasAttachments:true});
+  return reply(previewMessage(await gmailRead(s,'messages/'+encodeURIComponent(id)+'?format=full'),true));
+  }catch(e){return reply({error:'Gmail inbox request failed. Reconnect with read access or open Gmail directly.'},502)}
  }
  if(p==='/api/gmail/send'&&m==='POST'){
   const s=await session(req,e,user,login);if(!s)return reply({error:'Connect Gmail before sending.'},401);

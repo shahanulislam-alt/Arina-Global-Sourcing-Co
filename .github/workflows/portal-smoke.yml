@@ -1,0 +1,50 @@
+name: Portal browser verification
+on:
+  push:
+    branches: [main, 'fix/portal-functional-verification']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app-src/package-lock.json
+      - run: npm ci
+        working-directory: app-src
+      - run: npm run build
+        working-directory: app-src
+        env:
+          DISABLE_CLOUDFLARE_VITE: '1'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/arina-browser" playwright@1.58.2
+          "$RUNNER_TEMP/arina-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify public website and all sidebar modules using synthetic data
+        env:
+          PLAYWRIGHT_ROOT: ${{ runner.temp }}/arina-browser
+          DISABLE_CLOUDFLARE_VITE: '1'
+        run: |
+          cd app-src
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/arina-preview.log 2>&1 &
+          cd ..
+          node .github/scripts/portal-smoke.mjs
+      - name: Report existing dependency vulnerabilities without changing production
+        if: always()
+        working-directory: app-src
+        run: npm audit --omit=dev --json > "$RUNNER_TEMP/arina-audit.json" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portal-smoke-diagnostics
+          path: |
+            /tmp/arina-preview.log
+            ${{ runner.temp }}/arina-audit.json
+          if-no-files-found: ignore

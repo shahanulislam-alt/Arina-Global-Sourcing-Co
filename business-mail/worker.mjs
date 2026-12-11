@@ -2,7 +2,16 @@ const PAGE="<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const decode=v=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(v.length/4)*4,'=')),c=>c.charCodeAt(0));
 let cache;
-export async function identity(req,env){
+export async function identity(req,env,ctx){
+ // Native Access context is populated by Cloudflare, never by request headers.
+ if(ctx?.access){
+  const audiences=Array.isArray(ctx.access.aud)?ctx.access.aud:[ctx.access.aud];
+  if(audiences.includes(env.ACCESS_AUD)){
+   try{const id=await ctx.access.getIdentity();if(typeof id?.email==='string'&&id.email.trim())return id.email.trim().toLowerCase()}catch{}
+  }
+ }
+ // Fallback: independently verify the application JWT, including signature and audience.
+
  const issuer=env.ACCESS_TEAM_DOMAIN, aud=env.ACCESS_AUD;
  if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||'')||!aud)return null;
  const candidates=[req.headers.get('Cf-Access-Jwt-Assertion'),...(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith('CF_Authorization=')).map(x=>x.slice('CF_Authorization='.length))];
@@ -18,10 +27,10 @@ export async function identity(req,env){
 }
 const allowedFolders=new Set(['inbox','drafts','sent','trash','starred']);
 async function smallJson(req){if(Number(req.headers.get('Content-Length'))>65000)throw Error('Request too large');const reader=req.body?.getReader();if(!reader)throw Error('Request body required');let n=0,parts=[];while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>65000){await reader.cancel();throw Error('Request too large')}parts.push(value)}const bytes=new Uint8Array(n);let i=0;for(const part of parts){bytes.set(part,i);i+=part.length}return JSON.parse(new TextDecoder().decode(bytes))}
-export async function handle(req,env){
+export async function handle(req,env,ctx){
  const u=new URL(req.url),p=u.pathname,m=req.method;
  if(u.hostname!==env.MAIL_HOST)return json({error:'Use the official private mail domain.'},403);
- const login=await identity(req,env);if(!login)return p.startsWith('/api/')?json({error:'Secure sign-in required.'},403):new Response('Secure sign-in required. Sign out from Cloudflare Access and sign in again.',{status:403,headers:{'Cache-Control':'no-store','Content-Type':'text/plain'}});
+ const login=await identity(req,env,ctx);if(!login)return p.startsWith('/api/')?json({error:'Secure sign-in required.'},403):new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arina Business Mail | Sign in</title><main style="font:16px system-ui;max-width:36rem;margin:12vh auto;padding:24px;color:#102746"><h1>Arina Business Mail</h1><p>Your secure session could not be verified. Your mailbox remains protected.</p><p>Reference: '+(ctx?.access?'ACCESS_CONTEXT_UNVERIFIED':req.headers.has('Cf-Access-Jwt-Assertion')||((req.headers.get('Cookie')||'').includes('CF_Authorization='))?'JWT_UNVERIFIED':'SESSION_MISSING')+'</p><p><a href="/cdn-cgi/access/logout">Sign out and restart secure sign-in</a></p><p><a href="/">Return to mail</a></p></main></html>',{status:403,headers:{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}});
  const user=await env.DB.prepare('SELECT address,display_name FROM mailboxes WHERE login_email=? AND enabled=1').bind(login).first();
  if(!user)return json({error:'Mailbox access has not been assigned.'},403);
  if(m!=='GET'&&m!=='HEAD'&&req.headers.get('Origin')!==u.origin)return json({error:'Cross-origin request denied.'},403);
@@ -33,4 +42,4 @@ export async function handle(req,env){
  const match=p.match(/^\/api\/messages\/([a-f0-9-]{36})$/);if(match){const id=match[1];if(m==='GET'){const row=await env.DB.prepare('SELECT id,folder,recipient,sender,subject,body,created_at,updated_at,starred FROM messages WHERE id=? AND mailbox=?').bind(id,user.address).first();return row?json(row):json({error:'Message not found'},404)}if(m==='PATCH'){let b;try{b=await smallJson(req)}catch{return json({error:'Invalid request'},400)}const queries={star:"UPDATE messages SET starred=1-starred WHERE id=? AND mailbox=?",trash:"UPDATE messages SET folder='trash' WHERE id=? AND mailbox=? AND folder='drafts'",restore:"UPDATE messages SET folder='drafts' WHERE id=? AND mailbox=? AND folder='trash'"};const q=Object.hasOwn(queries,b?.action)?queries[b.action]:null;if(!q)return json({error:'Invalid action'},400);const out=await env.DB.prepare(q).bind(id,user.address).run();return out.meta.changes?json({ok:true}):json({error:'Message not found or action unavailable'},404)}}
  return json({error:'Not found. External email transport is disabled.'},404);
 }
-export default {async fetch(req,env){try{return await handle(req,env)}catch{return json({error:'Service temporarily unavailable.'},500)}}};
+export default {async fetch(req,env,ctx){try{return await handle(req,env,ctx)}catch{return json({error:'Service temporarily unavailable.'},500)}}};

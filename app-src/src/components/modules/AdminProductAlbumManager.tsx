@@ -15,10 +15,13 @@ import {
 import { PRODUCT_CATEGORIES, ProductCategorySpec } from '../../data/websiteCatalogData';
 import {
   buildDefaultAlbumSlots,
+  HOMEPAGE_PRESENTATION_CATEGORY,
   normalizeAlbumSlots,
   ProductAlbumSlot,
   productAlbumService,
 } from '../../services/productAlbumService';
+
+const ADMIN_ALBUM_CATEGORIES = [HOMEPAGE_PRESENTATION_CATEGORY, ...PRODUCT_CATEGORIES];
 
 interface AdminProductAlbumManagerProps {
   adminEmail: string;
@@ -68,13 +71,13 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
   adminEmail,
 }) => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
-    PRODUCT_CATEGORIES[0].id
+    ADMIN_ALBUM_CATEGORIES[0].id
   );
   const [albumsByCategory, setAlbumsByCategory] = useState<
     Record<string, ProductAlbumSlot[]>
   >(() => {
     const initial: Record<string, ProductAlbumSlot[]> = {};
-    for (const cat of PRODUCT_CATEGORIES) {
+    for (const cat of ADMIN_ALBUM_CATEGORIES) {
       initial[cat.id] = productAlbumService.getCachedCategorySlots(cat);
     }
     return initial;
@@ -93,7 +96,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
 
   const selectedCategory: ProductCategorySpec = useMemo(
     () =>
-      PRODUCT_CATEGORIES.find((c) => c.id === selectedCategoryId) || PRODUCT_CATEGORIES[0],
+      ADMIN_ALBUM_CATEGORIES.find((c) => c.id === selectedCategoryId) || ADMIN_ALBUM_CATEGORIES[0],
     [selectedCategoryId]
   );
 
@@ -111,7 +114,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
         if (!active) return;
         setAlbumsByCategory(() => {
           const next: Record<string, ProductAlbumSlot[]> = {};
-          for (const cat of PRODUCT_CATEGORIES) {
+          for (const cat of ADMIN_ALBUM_CATEGORIES) {
             next[cat.id] = normalizeAlbumSlots(cat, serverMap[cat.id]);
           }
           return next;
@@ -130,7 +133,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
     categoryId: string,
     updater: (prev: ProductAlbumSlot[]) => ProductAlbumSlot[]
   ) => {
-    const catSpec = PRODUCT_CATEGORIES.find((c) => c.id === categoryId) || selectedCategory;
+    const catSpec = ADMIN_ALBUM_CATEGORIES.find((c) => c.id === categoryId) || selectedCategory;
     setAlbumsByCategory((prev) => {
       const current = prev[categoryId] || buildDefaultAlbumSlots(catSpec);
       return {
@@ -286,6 +289,23 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
     }
   };
 
+  const isHomepage = selectedCategory.id === HOMEPAGE_PRESENTATION_CATEGORY.id;
+  const existingImages = PRODUCT_CATEGORIES.flatMap(cat =>
+    (albumsByCategory[cat.id] || []).filter(slot => slot.imageUrl).map(slot => ({
+      key: cat.id + ':' + slot.slotNumber, title: cat.title + ' — ' + slot.title, slot
+    }))
+  );
+  const moveSlot = (number: string, delta: number) => {
+    updateCategorySlots(selectedCategory.id, prev => {
+      const i = prev.findIndex(slot => slot.slotNumber === number);
+      const j = i + delta;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      next[i] = { ...prev[j], slotNumber: prev[i].slotNumber };
+      next[j] = { ...prev[i], slotNumber: prev[j].slotNumber };
+      return next;
+    });
+  };
   const publishedCount = activeSlots.filter((s) => Boolean(s.imageUrl)).length;
   const isDirty = Boolean(dirtyCategories[selectedCategory.id]);
 
@@ -340,7 +360,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
 
       {/* Category Switcher Tabs */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {PRODUCT_CATEGORIES.map((cat) => {
+        {ADMIN_ALBUM_CATEGORIES.map((cat) => {
           const catSlots = albumsByCategory[cat.id] || buildDefaultAlbumSlots(cat);
           const count = catSlots.filter((s) => Boolean(s.imageUrl)).length;
           const active = cat.id === selectedCategory.id;
@@ -426,7 +446,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
 
           <button
             type="button"
-            disabled={isSaving}
+            disabled={isSaving || isLoadingServer}
             onClick={handleSaveCategory}
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition ${
               isDirty
@@ -460,6 +480,10 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
         </div>
       )}
 
+      {isHomepage && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+        <strong>Homepage slideshow:</strong> Upload approved JPG, PNG or WebP presentation slides, or select a picture from an existing product album. Use the order controls, then Save &amp; Publish. The public homepage displays nonempty slots in order, one every five seconds. Remove any slot to unpublish it on the next save. Never publish confidential buyer materials.
+        <p className="mt-1 text-xs">For PDF or PowerPoint, export the pages/slides as images first. Landscape 4:3 works best.</p>
+      </div>}
       {/* 20-Slot Grid (01 through 20) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
         {activeSlots.map((slot) => (
@@ -515,6 +539,23 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
                 />
               </div>
 
+              {isHomepage && <div className="space-y-2">
+                <label className="block text-[10px] font-bold uppercase text-slate-500">
+                  Select existing product image
+                  <select value="" disabled={isLoadingServer} className="mt-1 w-full rounded border border-slate-200 p-1.5 text-xs normal-case" onChange={e => {
+                    const chosen = existingImages.find(item => item.key === e.target.value);
+                    if (chosen) updateCategorySlots(selectedCategory.id, prev => prev.map(item => item.slotNumber === slot.slotNumber
+                      ? { ...chosen.slot, slotNumber: item.slotNumber } : item));
+                  }}>
+                    <option value="">Choose from product albums…</option>
+                    {existingImages.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+                  </select>
+                </label>
+                <div className="flex gap-2">
+                  <button type="button" disabled={slot.slotNumber === '01'} onClick={() => moveSlot(slot.slotNumber,-1)} className="flex-1 rounded border border-slate-200 p-1 text-xs disabled:opacity-40" aria-label={'Move slide ' + slot.slotNumber + ' earlier'}>Move earlier</button>
+                  <button type="button" disabled={slot.slotNumber === '20'} onClick={() => moveSlot(slot.slotNumber,1)} className="flex-1 rounded border border-slate-200 p-1 text-xs disabled:opacity-40" aria-label={'Move slide ' + slot.slotNumber + ' later'}>Move later</button>
+                </div>
+              </div>}
               <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"

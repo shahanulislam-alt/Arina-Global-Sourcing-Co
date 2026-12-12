@@ -158,6 +158,33 @@ function extractPromptHints(
   };
 }
 
+function createEmptyPresentation(): ExtendedBuyerPresentationDeck {
+  return {
+    id: '',
+    metadata: {
+      buyerName: '', season: '', targetMarket: '', productCategory: '',
+      priceTier: 'Mid-Market / Elevated', deckTitle: '', deckSubtitle: '',
+      dateGenerated: '', companyName: 'ARINA GLOBAL SOURCING CO.',
+      factoryUnits: '', leadDesigner: '', confidentiality: '',
+    },
+    slide1TrendConcept: { conceptTitle: '', targetBuyerContext: '', consumerInsight: '',
+      macroDrivers: '', lifestyleShifts: '', textileDirection: '', keyThemes: [] },
+    slide2ColorPalette: { storyTitle: '', storyDescription: '', palette: [] },
+    slideFinalMoqLeadTime: { moqPerStyle: '', moqPerColorway: '', dyeLotMinimum: '',
+      protoSamplingDays: '', fitApprovalDays: '', bulkProductionDays: '', commercialIncoterm: '',
+      paymentTerms: '', dutyFreeAdvantage: '', complianceCertifications: [], factoryLocation: '' },
+    styles: [],
+    editorial: {
+      cover: { seasonBadge: '', title: '', subtitle: '', heroImageUrl: '', heroImagePrompt: '' },
+      collectionIntent: { headline: '', summary: '', pillars: [], disclaimerNote: '' },
+      materialPlatforms: [], divisionIntros: [],
+      developmentPlan: { coreVolume: [], fashionTest: [], functionalCapsule: [], nextGate: '' },
+      researchSources: { introNote: '', brandBenchmarksAnalyzed: [], sources: [], disclaimerNote: '' },
+    },
+    excludedEditorialSlides: ['cover', 'intent', 'colour-materials', 'range-overview', 'development-plan', 'research-sources'],
+  };
+}
+
 export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProps> = ({
   onNavigateToCosting,
   onOpenApiVault,
@@ -198,17 +225,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   // 2. PRESENTATION DECK STATE (15-20 Editorial Slides)
   // -------------------------------------------------------------
   const [slideCount, setSlideCount] = useState<number>(20);
-  const [deck, setDeck] = useState<ExtendedBuyerPresentationDeck>(() => {
-    return editorialDeckService.synthesizeEditorialDeck({
-      buyerName: 'Zara',
-      season: 'SS28',
-      targetMarket: 'UK & EU',
-      productCategory: 'Full Collection (Menswear + Ladieswear)',
-      department: 'Menswear + Ladieswear',
-      priceTier: 'Mid-Market / Elevated',
-      targetSlideCount: 20,
-    });
-  });
+  const [deck, setDeck] = useState<ExtendedBuyerPresentationDeck>(createEmptyPresentation);
 
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'slide' | 'overview'>('slide');
@@ -257,48 +274,34 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   const handleAddStyleSlide = () => {
     const nextIdx = deck.styles.length + 1;
     const num = String(nextIdx).padStart(2, '0');
-    const newStyle: ProposedCommercialStyle & { division?: string; uspTagline?: string; stylingNote?: string } = {
-      styleNumber: `AGS-${season}-S${num}`,
-      styleCode: `S${num}`,
-      division: department.toLowerCase().includes('ladies') && !department.toLowerCase().includes('men') ? 'Ladieswear' : 'Menswear',
-      commercialName: `Elevated ${productCategory} Proposal ${num}`,
-      category: productCategory,
-      uspTagline: 'Custom buyer concept',
-      silhouette: 'Modern Relaxed Proportions with Engineered Clean Fit',
-      keySellingPoints: [`Design concept for ${buyerName}; review against the buyer brief`, 'Confirm construction, fabric performance, and costing with the supplier'],
-      constructionDetails: 'Proposed concept details — confirm with buyer and supplier',
-      fabricComposition: preferredMaterials || '100% Organic Combed Cotton · 210 GSM',
-      fabricGsmOrGauge: '210 GSM',
-      estimatedFobPriceUSD: targetFOBPrice || 'Costing required',
-      targetRetailBenchmark: targetRetailPrice || 'Market-calibrated',
-      stylingNote: 'Style with tonal seasonal separates.',
-      colorways: [
-        { name: 'Chalk Ecru', pantoneCode: 'Pantone 11-0601 TCX', hex: '#F4F1EA' },
-        { name: 'Dark Navy', pantoneCode: 'Pantone 19-4024 TCX', hex: '#1E293B' },
-        { name: 'Sage Leaf', pantoneCode: 'Pantone 15-6316 TCX', hex: '#7C9082' },
-      ],
-      modelPhotoUrl: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=900&auto=format&fit=crop&q=80',
-      productPhotoUrl: 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=900&auto=format&fit=crop&q=80',
-      detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=800&auto=format&fit=crop&q=80',
-      detailHemPhotoUrl: 'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&auto=format&fit=crop&q=80',
-      visualSource: 'illustrative-reference',
+    if (isGenerating || isSavingToLibrary || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx) return;
+    const newStyle: ProposedCommercialStyle = {
+      styleNumber: 'AGS-' + season + '-' + (typeof crypto.randomUUID === 'function' ? crypto.randomUUID().slice(0,8) : Date.now().toString(36)),
+      styleCode: 'S' + num,
+      commercialName: '', category: '', silhouette: '', keySellingPoints: [],
+      constructionDetails: '', fabricComposition: '', fabricGsmOrGauge: '',
+      estimatedFobPriceUSD: '', targetRetailBenchmark: '', colorways: [],
+      modelPhotoUrl: '', productPhotoUrl: '', detailFabricPhotoUrl: '', detailHemPhotoUrl: '',
+      visualSource: 'user-uploaded',
     };
-    setDeck((prev) => ({
-      ...prev,
-      styles: [...prev.styles, newStyle],
-    }));
-    setSlideCount((prev) => Math.min(20, prev + 1));
+    const updated = { ...deck, metadata: { ...deck.metadata, buyerName, season, targetMarket, productCategory, priceTier, department }, styles: [...deck.styles, newStyle] };
+    setDeck(updated);
+    const addedIndex = updated.editorial ? buildEditorialSlideList(updated).findIndex(d => d.kind === 'style' && d.styleIndex === updated.styles.length - 1) : updated.styles.length + 1;
+    setActiveSlideIndex(Math.max(0, addedIndex));
+    setViewMode('slide');
+    setShowEditDrawer(true);
+    setSaveNotice(null);
   };
 
   // Remove only the selected slide, not the last style.
   const slideEditBusy = isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx;
-  const canDeleteSlideAt = (index: number) => totalSlides > 1 && index >= 0 && index < totalSlides &&
+  const canDeleteSlideAt = (index: number) => totalSlides > 0 && index >= 0 && index < totalSlides &&
     (Boolean(deck.editorial) || (index >= 2 && index < totalSlides - 1));
   const canDeleteSlide = canDeleteSlideAt(activeSlideIndex);
   const handleDeleteSlide = (index: number = activeSlideIndex) => {
     if (!canDeleteSlideAt(index) || slideEditBusy) return;
     if (!window.confirm('Delete slide ' + (index + 1) + ': ' + getSlideTitle(index) + '? Save the revised presentation to keep a new copy.')) return;
-    setDeck(prev => prev.editorial ? deleteEditorialSlide(prev, index) : {
+    setDeck(prev => totalSlides === 1 ? createEmptyPresentation() : prev.editorial ? deleteEditorialSlide(prev, index) : {
       ...prev, styles: prev.styles.filter((_, i) => i !== index - 2)
     });
     setActiveSlideIndex(i => Math.max(0, Math.min(i > index ? i - 1 : i, totalSlides - 2)));
@@ -306,28 +309,20 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
     setSaveNotice(null);
   };
 
-  // Adjust slides when user changes slideCount directly (15 to 20)
+  // Select target count without creating or replacing a deck.
   const handleSelectSlideCount = (count: number) => {
-    const clamped = Math.min(20, Math.max(15, count));
-    setSlideCount(clamped);
-    const newDeck = editorialDeckService.synthesizeEditorialDeck({
-      buyerName,
-      season,
-      targetMarket,
-      productCategory,
-      priceTier,
-      prompt,
-      department,
-      targetRetailPrice,
-      targetFOBPrice,
-      customerRequirements,
-      preferredMaterials,
-      preferredColors,
-      fitPreference,
-      targetSlideCount: clamped,
-    });
-    setDeck(newDeck);
+    setSlideCount(Math.min(20, Math.max(15, count)));
+  };
+  const handleClearSlides = () => {
+    if (!totalSlides || slideEditBusy) return;
+    if (!window.confirm('Clear all slides from the current editor? Saved library files will not be deleted.')) return;
+    setDeck(createEmptyPresentation());
     setActiveSlideIndex(0);
+    setViewMode('slide');
+    setShowEditDrawer(false);
+    setIsFullscreen(false);
+    setSaveNotice(null);
+    setApiNotice(null);
   };
 
   // Keyboard navigation for presentation
@@ -336,6 +331,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
         return;
       }
+      if (!totalSlides) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         setActiveSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
@@ -351,6 +347,8 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // Handle generation directly from Prompt (auto-inferring buyer/season/market unless customized)
   const handleGenerateBuyerPresentation = async () => {
+    if (!prompt.trim() || slideEditBusy) return;
+    if (totalSlides && !window.confirm('Replace the current slides with a new presentation? Save your current deck first if needed.')) return;
     setIsGenerating(true);
     setApiNotice(null);
     setConnectionMessage('');
@@ -647,6 +645,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // PowerPoint Export (All 7 Slides)
   const handleExportPPTX = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsExportingPptx(true);
     try {
       await exportFullBuyerDeckToPPTX(
@@ -663,6 +662,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // PDF Export / Print
   const handlePrintOrPdf = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsExportingPdf(true);
     try {
       // First try html2pdf with sanitized canvas
@@ -681,6 +681,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // Save generated presentation deck into Presentation Library
   const handleSaveToLibrary = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsSavingToLibrary(true);
     setSaveNotice(null);
     try {
@@ -885,7 +886,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleSaveToLibrary}
-            disabled={isGenerating || isSavingToLibrary}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-teal-700 hover:bg-teal-800 text-white active:scale-95 disabled:opacity-50"
           >
             {isSavingToLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />}
@@ -895,7 +896,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handlePrintOrPdf}
-            disabled={isGenerating || isExportingPdf}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-rose-700 hover:bg-rose-800 text-white active:scale-95 disabled:opacity-50"
           >
             {isExportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
@@ -905,7 +906,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleExportPPTX}
-            disabled={isGenerating || isExportingPptx}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-[#0f284e] hover:bg-[#18396e] text-white active:scale-95 disabled:opacity-50"
           >
             {isExportingPptx ? <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" /> : <Presentation className="h-3.5 w-3.5 text-teal-400" />}
@@ -1022,7 +1023,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleGenerateBuyerPresentation}
-            disabled={isGenerating}
+            disabled={!prompt.trim() || slideEditBusy}
             className="w-full py-3 px-4 rounded-xl bg-[#0f284e] hover:bg-[#18396e] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-98 disabled:opacity-50"
           >
             {isGenerating ? (
@@ -1153,7 +1154,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               </span>
               <h2 className="text-sm font-bold text-slate-900">Presentation Slide View</h2>
               <span className="text-xs font-semibold text-slate-500 ml-1">
-                · Slide {activeSlideIndex + 1} of {totalSlides}
+                · {totalSlides ? 'Slide ' + (activeSlideIndex + 1) + ' of ' + totalSlides : '0 slides'}
               </span>
             </div>
 
@@ -1182,6 +1183,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               <button
                 type="button"
                 onClick={handleAddStyleSlide}
+                disabled={slideEditBusy}
                 className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-bold border border-teal-200 flex items-center gap-1"
                 title="Add style slide"
               >
@@ -1194,7 +1196,11 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                 title="Delete selected slide">
                 <Trash2 className="h-3.5 w-3.5" /> Delete Slide
               </button>
-              <button type="button" onClick={handleSaveToLibrary} disabled={isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null}
+              <button type="button" onClick={handleClearSlides} disabled={!totalSlides || slideEditBusy}
+                className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-40">
+                Clear All Slides
+              </button>
+              <button type="button" onClick={handleSaveToLibrary} disabled={!totalSlides || slideEditBusy}
                 className="flex items-center gap-1 rounded-lg bg-[#163b30] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#224d3e] disabled:opacity-40"
                 title="Save revised presentation as a new library copy">
                 {isSavingToLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
@@ -1204,6 +1210,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               <button
                 type="button"
                 onClick={() => setShowEditDrawer((v) => !v)}
+                disabled={!totalSlides}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 transition-colors ${
                   showEditDrawer
                     ? 'bg-[#0f284e] text-white border-[#0f284e]'
@@ -1233,7 +1240,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                   setActiveSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
                   setViewMode('slide');
                 }}
-                disabled={activeSlideIndex === totalSlides - 1}
+                disabled={!totalSlides || activeSlideIndex >= totalSlides - 1}
                 className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30"
                 title="Next Slide"
               >
@@ -1243,6 +1250,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               <button
                 type="button"
                 onClick={() => setIsFullscreen(!isFullscreen)}
+                disabled={!totalSlides}
                 className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               >
@@ -1297,7 +1305,13 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           </div>
 
           {/* Slide Canvas */}
-          {viewMode === 'slide' ? (
+          {!totalSlides ? (
+            <div className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <Presentation className="h-10 w-10 text-slate-400" />
+              <h3 className="text-base font-bold text-slate-800">No slides yet</h3>
+              <p className="max-w-sm text-xs text-slate-500">Write a prompt and create a presentation, import a deck, or use + Style to add a blank product slide.</p>
+            </div>
+          ) : viewMode === 'slide' ? (
             <div
               className={`transition-all ${
                 isFullscreen
@@ -1337,7 +1351,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           )}
 
           {/* Collapsible Slide Editor (Only visible when clicking "Edit Slide") */}
-          {showEditDrawer && (
+          {totalSlides > 0 && showEditDrawer && (
             <section aria-label="Edit current slide" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>

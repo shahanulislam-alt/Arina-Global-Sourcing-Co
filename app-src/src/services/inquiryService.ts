@@ -13,6 +13,7 @@ export interface SourcingBriefSubmission {
   targetFob?: string;
   notes: string;
   marketingConsent?: boolean;
+  source?: string;
   status: 'Received' | 'Under Review' | 'Contacted' | 'Quoted' | 'Order Confirmed' | 'Closed';
   createdAt: string;
 }
@@ -31,6 +32,7 @@ export interface SourcingBriefPayload {
   notes: string;
   marketingConsent?: boolean;
   websiteTrap?: string;
+  source?: string;
 }
 
 export const inquiryService = {

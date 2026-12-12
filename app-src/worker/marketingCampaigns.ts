@@ -4,7 +4,7 @@ export type SocialProfiles = Partial<Record<SocialChannel,string>>;
 export const SOCIAL_PROFILES_KEY = 'marketing:social-profiles:v1';
 export const CAMPAIGNS_KEY = 'marketing:scheduled-campaigns:v1';
 export const CAMPAIGN_SETTINGS_KEY = 'marketing:settings:v1';
-export const CAMPAIGN_CRON = '0 3 * * 2,5';
+export const CAMPAIGN_CRON = '0 3 * * TUE,FRI';
 export type Campaign = {id:string;createdAt:string;market:string;topic:string;content:string;source:'AI'|'Template';status:'Draft'|'Approved'|'Published manually'};
 const hosts: Record<SocialChannel,string[]> = {
   LinkedIn:['linkedin.com','www.linkedin.com'],

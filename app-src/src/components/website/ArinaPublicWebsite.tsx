@@ -39,6 +39,7 @@ import {
 import { ProductCategoryModal } from './ProductCategoryModal';
 import { ProductAlbumModal } from './ProductAlbumModal';
 import { PUBLIC_OFFICES, MERCHANDISING_EMAIL } from '../../data/publicCompanyContacts';
+import { PublicSocialLinks } from './PublicSocialLinks';
 import { HomepagePresentationShowcase } from './HomepagePresentationShowcase';
 import { CompanyProfileModal } from './CompanyProfileModal';
 
@@ -164,7 +165,9 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
     setIsSubmittingBrief(true);
     try {
-      const { brief } = await inquiryService.submitBrief(briefForm);
+      const utm = new URLSearchParams(window.location.search).get('utm_source');
+      const source = utm && /^[a-z0-9_-]{1,40}$/i.test(utm) ? 'Social: '+utm : 'Arina Public Website';
+      const { brief } = await inquiryService.submitBrief({...briefForm,source});
       setLatestSubmittedBrief(brief);
       setSubmittedBriefs((prev) => [brief, ...prev.filter((b) => b.id !== brief.id)]);
       setBriefForm((prev) => ({
@@ -537,13 +540,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 Thoughtful garment sourcing starts with a clear brief.
               </blockquote>
               <span className="mt-6 inline-block rounded-full border border-[#c0cabb] px-3.5 py-2 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#163b30]">
-                Apparel buying-house support · Dhaka, Bangladesh
+                Apparel buying-house support · Dublin & Dhaka
               </span>
               <div className="mt-6 space-y-2 text-xs text-[#58675f]">
-                <p className="flex items-center gap-2">
-                  <Building2 className="h-3.5 w-3.5 text-[#163b30]" />
-                  <span>{company.officeAddress}</span>
-                </p>
+                {PUBLIC_OFFICES.map(office => <address key={office.city} className="flex items-start gap-2 not-italic"><Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#163b30]" /><span><strong className="block text-[#163b30]">{office.name}</strong>{office.address}</span></address>)}
                 <p className="flex items-center gap-2">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#163b30]" />
                   <span>
@@ -806,6 +806,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   <strong>GarmentFlow AI</strong> is our live apparel merchandising application for
                   organizing buyers, styles, tech packs, fabric &amp; yarn libraries, consumption,
                   FOB costing, buyer proposal decks, and production time-and-action milestones.
+                  <a href="/garmentflow-ai.html" className="ml-1 font-bold text-[#163b30] underline">Explore all GarmentFlow AI operations</a>.
                 </p>
 
                 {/* Interactive Module Switcher */}
@@ -1011,6 +1012,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   )}
 
                   <form onSubmit={handleSubmitBrief} className="mt-5 space-y-4 text-xs">
+                    <div className="hidden" aria-hidden="true"><label>Leave this blank<input tabIndex={-1} autoComplete="off" value={briefForm.websiteTrap || ''} onChange={e=>setBriefForm({...briefForm,websiteTrap:e.target.value})}/></label></div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
                         <label
@@ -1240,7 +1242,8 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                       />
                     </div>
 
-                    <p className="text-[11px] leading-relaxed text-[#65736c]">By submitting, you are asking our team to contact you about this sourcing enquiry. Please do not include confidential personal information or payment details. Your submission does not subscribe you to marketing emails.</p>
+                    <label className="flex items-start gap-2 text-xs text-[#52615a]"><input type="checkbox" checked={briefForm.marketingConsent === true} onChange={e=>setBriefForm({...briefForm,marketingConsent:e.target.checked})}/> Optional: I agree to receive occasional apparel collection updates. To withdraw consent, email our merchandising desk.</label>
+                    <p className="text-[11px] leading-relaxed text-[#65736c]">By submitting, you are asking our team to contact you about this sourcing enquiry. Please do not include confidential personal information or payment details. Marketing updates are optional and require the separate checkbox above.</p>
                     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-[11px] text-[#65736c]">
                         Need internal BOM/FOB tools?{' '}
@@ -1275,6 +1278,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         <div className="mx-auto max-w-[1200px]"><h2 className="font-serif text-2xl text-[#163b30]">Sourcing for international fashion markets</h2><p className="mt-2 text-sm text-[#52615a]">Explore how our Dublin and Dhaka teams can support your next collection.</p><nav className="mt-4 flex flex-wrap gap-2"><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/uk.html">United Kingdom</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/usa.html">United States</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/eu.html">European Union</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/ireland.html">Ireland</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/japan.html">Japan</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/south-korea.html">South Korea</a></nav></div>
       </section>
       {/* FOOTER */}
+      <PublicSocialLinks />
       <footer className="bg-[#102d24] py-6 text-[#c7d3cb]">
         <div className="mx-auto flex w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))] flex-wrap items-center justify-between gap-4 text-[11px]">
           <span>
@@ -1309,6 +1313,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
             >
               Company Profile
             </button>
+            <a href="/garmentflow-ai.html" className="hover:text-[#c7ed45]">GarmentFlow AI operations</a>
             <button
               type="button"
               onClick={onEnterPortal}

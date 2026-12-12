@@ -1,6 +1,6 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
   accountId: '29efb36ac147c63263a884c7da9ab832',
   worker: {
     name: 'arina-global-sourcing',
@@ -8,6 +8,7 @@ export default defineConfig({
     compatibilityDate: '2026-12-04',
     compatibilityFlags: ['nodejs_compat', 'fetch_redirect_error'],
     workersDev: true,
+    triggers: isPreview ? [] : [triggers.scheduled({ schedule: '0 3 * * TUE,FRI' })],
     observability: {
       enabled: true,
       headSamplingRate: 1,
@@ -33,4 +34,4 @@ export default defineConfig({
       ACCESS_ADMIN_EMAILS: bindings.text('shahanul.islam@gmail.com,arinaglobaladmin@gmail.com'),
     },
   },
-});
+}));

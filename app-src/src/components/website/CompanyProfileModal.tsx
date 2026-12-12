@@ -1,3 +1,4 @@
+import { PUBLIC_OFFICES } from '../../data/publicCompanyContacts';
 import React, { useEffect, useState } from 'react';
 import { X, Download, FileText, Printer, CheckCircle2, ShieldCheck, Building2 } from 'lucide-react';
 import { CompanyProfile } from '../../types';
@@ -57,7 +58,7 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
   <div class="sheet">
     <h1>${company.companyName}</h1>
     <div class="meta">Apparel Buying House &amp; Sourcing Partner · Bangladesh</div>
-    <p class="meta">Office: ${company.officeAddress}<br/>Factory Complex: ${company.factoryAddress}<br/>Email: ${company.contactEmail} · Phone: ${company.phone}<br/>Trade License: ${company.tradeLicense} · BGMEA: ${company.bgmeaMemberId} · BKMEA: ${company.bkmeaMemberId}</p>
+    <p class="meta">Ireland Office: ${PUBLIC_OFFICES[0].address}<br/>Bangladesh Office: ${PUBLIC_OFFICES[1].address}<br/>Factory Complex: ${company.factoryAddress}<br/>Email: ${PUBLIC_OFFICES[1].email} · Phone: ${PUBLIC_OFFICES[1].phone}<br/>Ireland: ${PUBLIC_OFFICES[0].email} · ${PUBLIC_OFFICES[0].phone}<br/>Trade License: ${company.tradeLicense} · BGMEA: ${company.bgmeaMemberId} · BKMEA: ${company.bkmeaMemberId}</p>
     <h2>Core Capabilities</h2>
     <ul>
       ${SERVICE_OFFERINGS.map((s) => `<li><strong>${s.num}. ${s.title}:</strong> ${s.description}</li>`).join('')}
@@ -212,8 +213,8 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
                 </div>
               </div>
               <div className="text-xs text-[#52615a] sm:text-right space-y-0.5">
-                <p className="font-semibold text-[#17231f]">{company.contactEmail}</p>
-                <p>{company.phone}</p>
+                <p className="font-semibold text-[#17231f]">{PUBLIC_OFFICES[1].email}</p>
+                <p>{PUBLIC_OFFICES[1].phone}</p><p>{PUBLIC_OFFICES[0].email} · {PUBLIC_OFFICES[0].phone}</p>
                 <p className="font-mono text-[11px] text-[#65736c]">
                   {company.bgmeaMemberId} · {company.bkmeaMemberId}
                 </p>
@@ -225,9 +226,9 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
               <div className="rounded-xl bg-[#f6f7f1] p-4 border border-[#e3e9e1]">
                 <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[#163b30]">
                   <Building2 className="h-3.5 w-3.5 text-[#668046]" />
-                  <span>Dhaka Merchandising Office</span>
+                  <span>Dublin &amp; Dhaka Offices</span>
                 </div>
-                <p className="mt-1.5 text-[#52615a]">{company.officeAddress}</p>
+                <p className="mt-1.5 text-[#52615a]">{PUBLIC_OFFICES[1].address}</p><p className="mt-2 text-[#52615a]">{PUBLIC_OFFICES[0].address}</p>
                 <p className="mt-1 font-mono text-[11px] text-[#65736c]">
                   Trade License: {company.tradeLicense}
                 </p>

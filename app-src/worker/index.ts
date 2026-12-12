@@ -701,6 +701,8 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     }
     if (method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const origin = request.headers.get('Origin');
+      if (origin && origin !== url.origin) return jsonResponse({error:'Cross-origin enquiry denied.'},403);
       if (body.websiteTrap) return jsonResponse({error:'Unable to accept this submission.'},400);
       if (Object.values(body).some(v=>typeof v==='string'&&v.length>6000)) return jsonResponse({error:'Enquiry is too long.'},400);
       const contactName = String(body.contactName || '').trim();
@@ -1910,7 +1912,7 @@ export async function runScheduledCampaign(env:WorkerEnv,scheduledTime:number):P
 }
 
 export default {
-  async scheduled(controller:{cron:string;scheduledTime:number},env:WorkerEnv):Promise<void>{if(controller.cron===CAMPAIGN_CRON&&env.NODE_ENV==='production')await runScheduledCampaign(env,controller.scheduledTime);},
+  async scheduled(controller:{cron:string;scheduledTime:number},env:WorkerEnv):Promise<void>{if(controller.cron.toUpperCase()===CAMPAIGN_CRON&&env.NODE_ENV==='production')await runScheduledCampaign(env,controller.scheduledTime);},
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {

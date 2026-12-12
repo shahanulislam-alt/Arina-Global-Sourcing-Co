@@ -264,3 +264,50 @@ test('second configured admin is recognized but cannot be modified as an ordinar
   const change=await worker.fetch(new Request(host+'/api/access-members',{method:'POST',headers,body:JSON.stringify({email:'second@example.com',active:false})}),env);
   assert.equal(change.status,400);
 });
+
+test('public enquiry captures consent only when explicitly checked; leads remain private', async () => {
+  const env=createMockEnv(), host='https://example.workers.dev';
+  const request=(path,method='GET',body,headers={})=>worker.fetch(new Request(host+path,{method,headers:{...headers,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+  const payload={contactName:'Buyer',companyName:'Example Apparel',email:'buyer@example.com',productCategory:'Jersey',targetMarket:'UK'};
+  assert.equal((await request('/api/inquiries','POST',{...payload,websiteTrap:'spam'})).status,400);
+  const res=await request('/api/inquiries','POST',payload);assert.equal(res.status,201);
+  const lead=(await res.json()).inquiry;assert.equal(lead.marketingConsent,false);
+  const opt=await request('/api/inquiries','POST',{...payload,marketingConsent:true,source:'Social:linkedin'});
+  const opted=(await opt.json()).inquiry;assert.equal(opted.marketingConsent,true);assert.ok(opted.consentAt);
+  assert.equal((await request('/api/inquiries')).status,403);
+  assert.equal((await request('/api/inquiries','PATCH',{id:lead.id,status:'Quoted'})).status,403);
+  const admin=await adminHeaders();
+  const updated=await request('/api/inquiries','PATCH',{id:opted.id,status:'Contacted',withdrawMarketingConsent:true},admin);
+  assert.equal(updated.status,200);
+  const row=(await updated.json()).inquiries.find(l=>l.id===opted.id);
+  assert.equal(row.status,'Contacted');assert.equal(row.marketingConsent,false);
+});
+test('social profiles are public read, admin-only write and reject off-platform URLs', async () => {
+  const env=createMockEnv(),host='https://example.workers.dev';
+  const endpoint=host+'/api/marketing/social-profiles';
+  const put=(body,headers={})=>worker.fetch(new Request(endpoint,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+  assert.equal((await put({LinkedIn:'https://www.linkedin.com/company/example/'})).status,403);
+  const headers=await adminHeaders();
+  assert.equal((await put({LinkedIn:'https://www.linkedin.com.evil.example/company/example/'},headers)).status,400);
+  assert.equal((await put({LinkedIn:'https://www.linkedin.com/company/example/'},headers)).status,200);
+  const data=await(await worker.fetch(new Request(endpoint),env)).json();
+  assert.equal(data.profiles.LinkedIn,'https://www.linkedin.com/company/example/');
+});
+test('scheduled campaign creates one template draft per run without sending or publishing', async () => {
+  const env=createMockEnv(), host='https://example.workers.dev', path='/api/marketing/campaigns';
+  const controller={cron:'0 3 * * 2,5',scheduledTime:Date.parse('2026-12-15T03:00:00Z')};
+  const headers={...await adminHeaders(),'Content-Type':'application/json'};
+  const request=(method='GET',body)=>worker.fetch(new Request(host+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+  await worker.scheduled(controller,env);await worker.scheduled(controller,env);
+  const data=await(await request()).json();
+  assert.equal(data.campaigns.length,1);const c=data.campaigns[0];
+  assert.equal(c.status,'Draft');assert.equal(c.source,'Template');
+  for(const platform of ['LINKEDIN','FACEBOOK','INSTAGRAM','YOUTUBE','TIKTOK'])assert.ok(c.content.includes(platform));
+  assert.equal((await worker.fetch(new Request(host+path),env)).status,403);
+  assert.equal((await request('PATCH',{id:c.id,content:c.content,status:'Published manually'})).status,400);
+  assert.equal((await request('PATCH',{id:c.id,content:c.content,status:'Approved'})).status,200);
+  assert.equal((await request('PATCH',{id:c.id,content:c.content,status:'Published manually'})).status,200);
+  await request('PUT',{enabled:false,ai:false});
+  await worker.scheduled({...controller,scheduledTime:Date.parse('2026-12-18T03:00:00Z')},env);
+  assert.equal((await(await request()).json()).campaigns.length,1);
+});

@@ -16,10 +16,10 @@ export function HomepagePresentationShowcase() {
         const slots: unknown = data?.albums?.[HOMEPAGE_PRESENTATION_ID];
         if (!Array.isArray(slots)) return;
         setSlides(slots.filter((slot): slot is ProductAlbumSlot =>
-          !!slot && /^\\d{2}$/.test(slot.slotNumber) && typeof slot.title === 'string' &&
+          !!slot && /^\d{2}$/.test(slot.slotNumber) && typeof slot.title === 'string' &&
           typeof slot.imageUrl === 'string' &&
-          (/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(slot.imageUrl) ||
-           /^\\/assets\\/[a-z0-9_./-]+$/i.test(slot.imageUrl)))
+          (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(slot.imageUrl) ||
+           /^\/assets\/[a-z0-9_./-]+$/i.test(slot.imageUrl)))
           .sort((a,b) => a.slotNumber.localeCompare(b.slotNumber)).slice(0,20));
       }).catch(() => { /* Keep the homepage's existing introduction visible. */ });
     return () => controller.abort();

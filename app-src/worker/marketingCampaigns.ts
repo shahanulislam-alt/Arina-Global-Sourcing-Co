@@ -1,4 +1,4 @@
-export const CHANNELS = ['LinkedIn','Facebook','Instagram','YouTube','TikTok'] as const;
+export const CHANNELS = ['LinkedIn','Facebook','Instagram','Pinterest','YouTube','TikTok'] as const;
 export type SocialChannel = typeof CHANNELS[number];
 export type SocialProfiles = Partial<Record<SocialChannel,string>>;
 export const SOCIAL_PROFILES_KEY = 'marketing:social-profiles:v1';
@@ -10,6 +10,7 @@ const hosts: Record<SocialChannel,string[]> = {
   LinkedIn:['linkedin.com','www.linkedin.com'],
   Facebook:['facebook.com','www.facebook.com'],
   Instagram:['instagram.com','www.instagram.com'],
+  Pinterest:['pinterest.com','www.pinterest.com','uk.pinterest.com','de.pinterest.com','fr.pinterest.com','jp.pinterest.com','kr.pinterest.com'],
   YouTube:['youtube.com','www.youtube.com'],
   TikTok:['tiktok.com','www.tiktok.com'],
 };

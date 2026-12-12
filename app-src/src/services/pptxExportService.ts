@@ -1215,11 +1215,10 @@ function addEditorialFooter(
   });
 }
 
-async function exportEditorialDeckToPPTX(
+async function populateEditorialPPTX(
   deck: ExtendedBuyerPresentationDeck,
   pptx: PptxGenJS,
-  logoData: string | null,
-  filename?: string
+  logoData: string | null
 ): Promise<void> {
   const editorial = deck.editorial!;
   const descriptors = buildEditorialSlideList(deck);
@@ -1572,23 +1571,21 @@ async function exportEditorialDeckToPPTX(
     addEditorialFooter(s, deck, desc.slideNumber, totalSlides, false);
   }
 
-  const finalName =
-    filename ||
-    `Arina_Global_${deck.metadata.season}_${deck.metadata.buyerName.replace(/\s+/g, '_')}_Editorial_Deck.pptx`;
-  await pptx.writeFile({ fileName: finalName });
 }
 
-export async function exportFullBuyerDeckToPPTX(
-  deck: ExtendedBuyerPresentationDeck,
-  filename?: string
-): Promise<void> {
+export async function buildBuyerDeckPptxBase64(deck: ExtendedBuyerPresentationDeck): Promise<string> {
+  const pptx = await buildFullBuyerPPTX(deck);
+  return (await pptx.write({ outputType: 'base64' })) as string;
+}
+
+async function buildFullBuyerPPTX(deck: ExtendedBuyerPresentationDeck): Promise<PptxGenJS> {
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
 
   const logoData = await resolveImageToDataUri('/assets/aistudio/Arina_Global_Sourcing_Emblem_8679e497.png');
   if (deck.editorial) {
-    await exportEditorialDeckToPPTX(deck, pptx, logoData, filename);
-    return;
+    await populateEditorialPPTX(deck, pptx, logoData);
+    return pptx;
   }
   const navy = '0F284E';
   const teal = '0D9488';
@@ -1975,8 +1972,12 @@ export async function exportFullBuyerDeckToPPTX(
     x: 0.5, y: 5.25, w: 6.0, h: 0.2, fontSize: 7.5, color: '94A3B8', fontFace: 'Arial',
   });
 
-  const finalName = filename || `Arina_Global_${deck.metadata.season}_${deck.metadata.buyerName.replace(/\s+/g, '_')}_Presentation.pptx`;
-  await pptx.writeFile({ fileName: finalName });
+  return pptx;
+}
+
+export async function exportFullBuyerDeckToPPTX(deck: ExtendedBuyerPresentationDeck, filename?: string): Promise<void> {
+  const pptx = await buildFullBuyerPPTX(deck);
+  await pptx.writeFile({ fileName: filename || 'Arina_Global_' + deck.metadata.season + '_' + deck.metadata.buyerName.replace(/\s+/g, '_') + '_Presentation.pptx' });
 }
 
 

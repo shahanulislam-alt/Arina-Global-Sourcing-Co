@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+Disallow: /?portal=1
+Sitemap: https://arinaglobalsourcing.com/sitemap.xml

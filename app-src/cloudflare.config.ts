@@ -30,7 +30,7 @@ export default defineConfig({
       NODE_ENV: bindings.text('production'),
       ACCESS_TEAM_DOMAIN: bindings.text('https://arina-technologies.cloudflareaccess.com'),
       ACCESS_AUD: bindings.text('b8c48b6de440d6fcbe6b949e305b01255b5b4c70f7905f1cbccd67a4a504e2e2'),
-      ACCESS_ADMIN_EMAILS: bindings.text('shahanul.islam@gmail.com'),
+      ACCESS_ADMIN_EMAILS: bindings.text('shahanul.islam@gmail.com,arinaglobaladmin@gmail.com'),
     },
   },
 });

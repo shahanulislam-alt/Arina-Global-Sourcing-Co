@@ -33,7 +33,7 @@ async function loadKeys(issuer: string, kid: string): Promise<Key[]> {
   keyCache = { issuer, expires: Date.now() + 5 * 60 * 1000, keys: data.keys };
   return data.keys;
 }
-export async function verifyAdminDetailed(request: Request, env: AccessConfig): Promise<Verification> {
+async function verifyIdentity(request: Request, env: AccessConfig, restrictToAdmin: boolean): Promise<Verification> {
   const issuer = (env.ACCESS_TEAM_DOMAIN || '').trim().replace(/\/$/, '');
   const audience = (env.ACCESS_AUD || '').trim();
   const allowed = (env.ACCESS_ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
@@ -58,7 +58,7 @@ export async function verifyAdminDetailed(request: Request, env: AccessConfig): 
           (payload.nbf !== undefined && (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf) || payload.nbf > now))) {
         reason = 'token_time'; continue;
       }
-      if (typeof payload.email !== 'string' || !allowed.includes(payload.email.toLowerCase())) {
+      if (typeof payload.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email) || payload.email.length > 254 || (restrictToAdmin && !allowed.includes(payload.email.toLowerCase()))) {
         reason = 'token_identity'; continue;
       }
       let keys: Key[];
@@ -74,6 +74,12 @@ export async function verifyAdminDetailed(request: Request, env: AccessConfig): 
     } catch { reason = 'token_invalid'; }
   }
   return { email: null, reason };
+}
+export async function verifyAdminDetailed(request: Request, env: AccessConfig): Promise<Verification> {
+  return verifyIdentity(request, env, true);
+}
+export async function verifyAccessIdentity(request: Request, env: AccessConfig): Promise<Verification> {
+  return verifyIdentity(request, env, false);
 }
 export async function verifyAdmin(request: Request, env: AccessConfig): Promise<string | null> {
   return (await verifyAdminDetailed(request, env)).email;

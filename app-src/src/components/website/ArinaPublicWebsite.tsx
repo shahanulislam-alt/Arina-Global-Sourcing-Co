@@ -38,6 +38,7 @@ import {
 } from '../../services/inquiryService';
 import { ProductCategoryModal } from './ProductCategoryModal';
 import { ProductAlbumModal } from './ProductAlbumModal';
+import { PUBLIC_OFFICES, MERCHANDISING_EMAIL } from '../../data/publicCompanyContacts';
 import { HomepagePresentationShowcase } from './HomepagePresentationShowcase';
 import { CompanyProfileModal } from './CompanyProfileModal';
 
@@ -99,7 +100,17 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   const contactNameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    inquiryService.listBriefs().then(setSubmittedBriefs).catch(() => {});
+    if (currentUser?.role !== 'Administrator') { setSubmittedBriefs([]); return; }
+    let active = true;
+    inquiryService.listBriefs().then(items => { if(active) setSubmittedBriefs(items); }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser?.role]);
+
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id || id === 'portal') return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
@@ -179,7 +190,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               e.preventDefault();
               scrollToSection('home');
             }}
-            className="flex min-w-0 items-center gap-3"
+            className="flex min-w-0 items-center gap-2 shrink-0"
           >
             <img
               src="/assets/aistudio/Arina_Global_Sourcing_Emblem_8679e497.png"
@@ -187,10 +198,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               className="h-12 w-auto max-w-[82px] shrink-0 rounded-xl border border-[#163b30]/15 bg-white object-contain px-1.5 py-0.5 shadow-2xs"
             />
             <span className="min-w-0">
-              <span className="block truncate text-xs font-extrabold tracking-[0.12em] text-[#163b30] uppercase">
-                {company.companyName}
+              <span className="hidden sm:block text-[10px] 2xl:text-xs font-extrabold tracking-[0.08em] text-[#163b30] uppercase">
+                Arina Global Sourcing Co.
               </span>
-              <small className="mt-0.5 block truncate text-[9px] font-semibold tracking-[0.16em] text-[#65736c] uppercase">
+              <small className="mt-0.5 hidden sm:block text-[9px] font-semibold tracking-[0.10em] text-[#65736c] uppercase">
                 Apparel Buying House · Bangladesh
               </small>
             </span>
@@ -199,7 +210,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
           {/* Desktop Navigation */}
           <nav
             aria-label="Main navigation"
-            className="hidden lg:flex items-center gap-6 text-xs font-semibold text-[#17231f]"
+            className="hidden xl:flex items-center gap-3 2xl:gap-5 text-xs font-semibold text-[#17231f]"
           >
             {[
               { id: 'home', label: 'Home' },
@@ -226,7 +237,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
             <button
               type="button"
               onClick={() => setIsProfileModalOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]"
+              className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Company Profile</span>
@@ -236,7 +247,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               <button
                 type="button"
                 onClick={onEnterAdminAlbums}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#163b30]/25 bg-[#c7ed45] px-3.5 py-2 text-[11px] font-extrabold text-[#163b30] shadow-xs transition-colors hover:bg-[#d8f370]"
+                className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#163b30]/25 bg-[#c7ed45] px-3.5 py-2 text-[11px] font-extrabold text-[#163b30] shadow-xs transition-colors hover:bg-[#d8f370]"
               >
                 <Images className="h-3.5 w-3.5" />
                 <span>Admin Album Panel</span>
@@ -257,7 +268,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? 'Close navigation' : 'Open navigation'}
               aria-expanded={mobileMenuOpen}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#cdd7cc] bg-white text-[#163b30] lg:hidden"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#cdd7cc] bg-white text-[#163b30] xl:hidden"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -266,7 +277,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
         {/* Mobile Dropdown Navigation */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#dce3db] bg-[#f6f7f1] px-5 py-4 lg:hidden">
+          <div className="border-t border-[#dce3db] bg-[#f6f7f1] px-5 py-4 xl:hidden">
             <div className="flex flex-col gap-3 text-sm font-semibold text-[#17231f]">
               {[
                 { id: 'home', label: 'Home' },
@@ -308,8 +319,8 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         {/* HERO SECTION */}
         <section id="home" className="pt-10 pb-14 sm:pt-14 sm:pb-16">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
-            <div className="grid grid-cols-1 items-end gap-8 lg:grid-cols-12 mb-9">
-              <div className="lg:col-span-7">
+            <div className="mb-9 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+              <div className="min-w-0 lg:col-span-7">
                 <p className="mb-3.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#668046]">
                   Apparel buying house in Bangladesh · {company.bgmeaMemberId}
                 </p>
@@ -317,6 +328,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   Apparel sourcing from first brief to{' '}
                   <em className="italic text-[#67864c]">final shipment.</em>
                 </h1>
+                <p className="mt-5 max-w-xl text-sm sm:text-base leading-relaxed text-[#52615a]">Your apparel development and sourcing partner for fashion brands, retailers, importers and wholesalers across the UK, USA, Ireland, Europe, Japan and South Korea. Commercial design, transparent costing and production coordination from Dublin and Dhaka.</p>
                 <div className="mt-6 flex flex-wrap gap-2.5">
                   <button
                     type="button"
@@ -347,7 +359,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 </p>
               </div>
 
-              <div className="lg:col-span-5 lg:pb-2">
+              <div className="min-w-0 lg:col-span-5 lg:pb-2">
                 <HomepagePresentationShowcase onManage={currentUser?.role === 'Administrator' ? onManageWebsitePresentations : undefined} />
                 <p className="max-w-md text-[15px] leading-relaxed text-[#52615a]">
                   Arina Global Sourcing Co. supports apparel brands with product development,
@@ -355,11 +367,15 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   details and timelines clear from concept to delivery.
                 </p>
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#163b30]">
-                  <span className="rounded-full bg-[#e8ede3] px-3 py-1">Dhaka Merchandising Hub</span>
-                  <span className="rounded-full bg-[#e8ede3] px-3 py-1">UK · EU · US · Korea</span>
+                  <span className="rounded-full bg-[#e8ede3] px-3 py-1">Dublin · Dhaka</span>
+                  <span className="rounded-full bg-[#e8ede3] px-3 py-1">UK · Ireland · EU · USA · Japan · South Korea</span>
                 </div>
               </div>
             </div>
+
+            <section aria-label="Our sourcing capabilities" className="mb-8 grid gap-3 sm:grid-cols-3">
+              {[{title:'Buyer-led product development',body:'Original apparel concepts, fabric selection and seasonal collection presentations.'},{title:'Commercial sourcing & costing',body:'Knit, woven and sweater sourcing, consumption planning and FOB quotations.'},{title:'Production coordination',body:'Sample approvals, time and action planning, inspection follow-up and shipment coordination.'}].map((item,i) => <article key={item.title} className="rounded-2xl border border-[#d0d8ce] bg-white/70 p-5"><span className="text-[10px] font-bold tracking-widest text-[#668046]">0{i+1} / SOURCING</span><h2 className="mt-2 font-serif text-xl text-[#163b30]">{item.title}</h2><p className="mt-2 text-xs leading-relaxed text-[#52615a]">{item.body}</p></article>)}
+            </section>
 
             {/* Interactive Market Inspiration Carousel */}
             <div
@@ -555,7 +571,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               </p>
               <p className="text-sm leading-relaxed text-[#58675f]">
                 Our Bangladesh-based sourcing perspective is informed by fashion-market references
-                from the UK, USA, Germany, Paris, and South Korea. We keep communication practical
+                from the UK, Ireland, USA, Germany, France, Japan, and South Korea. We keep communication practical
                 and development priorities visible from concept to delivery.
               </p>
               <div className="pt-3 flex flex-wrap gap-3">
@@ -900,47 +916,23 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   </p>
                 </div>
 
-                {/* Direct Contact Card */}
-                <div className="rounded-2xl border border-white/15 bg-[#1e493b] p-5 space-y-3 text-xs">
-                  <div className="flex items-start gap-3">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#c7ed45]" />
-                    <div>
-                      <strong className="block text-white">Dhaka Merchandising Office</strong>
-                      <span className="text-[#c4d1c9]">{company.officeAddress}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#c7ed45]" />
-                    <div>
-                      <strong className="block text-white">Merchandising Desk</strong>
-                      <a
-                        href={`mailto:${company.contactEmail}`}
-                        className="text-[#c7ed45] hover:underline"
-                      >
-                        {company.contactEmail}
-                      </a>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#c7ed45]" />
-                    <div>
-                      <strong className="block text-white">Phone &amp; Desk Line</strong>
-                      <span className="text-[#c4d1c9]">{company.phone}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <Globe2 className="mt-0.5 h-4 w-4 shrink-0 text-[#c7ed45]" />
-                    <div>
-                      <strong className="block text-white">Export Trade Credentials</strong>
-                      <span className="font-mono text-[11px] text-[#c4d1c9]">
-                        {company.tradeLicense} · {company.bgmeaMemberId}
-                      </span>
-                    </div>
-                  </div>
+                {/* Approved public office contacts */}
+                <div className="grid gap-3">
+                  {PUBLIC_OFFICES.map(office => (
+                    <article key={office.city} className="rounded-2xl border border-white/15 bg-white/5 p-5 space-y-3 text-sm">
+                      <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-[#c7ed45]" /><h3 className="font-bold text-white">{office.name}</h3></div>
+                      <address className="not-italic leading-relaxed text-[#d2ddd5]">{office.address}</address>
+                      <p><strong className="block text-white">{office.person}</strong><span className="text-xs text-[#d2ddd5]">{office.role}</span></p>
+                      <a href={'mailto:' + office.email} className="flex items-start gap-2 break-all text-xs text-[#c7ed45] hover:underline"><Mail className="h-4 w-4 shrink-0" />{office.email}</a>
+                      <a href={'tel:' + office.dial} className="flex items-center gap-2 text-[#d2ddd5] hover:text-white"><Phone className="h-4 w-4 text-[#c7ed45]" />{office.phone}</a>
+                      <a href={'https://wa.me/' + office.dial.slice(1)} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-full border border-[#c7ed45]/50 px-3 py-1.5 text-xs font-bold text-[#c7ed45] hover:bg-white/10">Contact on WhatsApp</a>
+                    </article>
+                  ))}
+                  <div className="rounded-xl border border-white/15 p-4 text-xs"><strong className="block mb-1">Merchandising Director</strong><a href={'mailto:' + MERCHANDISING_EMAIL} className="break-all text-[#c7ed45] hover:underline">{MERCHANDISING_EMAIL}</a></div>
                 </div>
 
                 {/* Submitted Briefs Tracker */}
-                {submittedBriefs.length > 0 && (
+                {currentUser?.role === 'Administrator' && submittedBriefs.length > 0 && (
                   <div className="rounded-2xl border border-white/15 bg-[#123127] p-5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#c7ed45]">
@@ -1141,6 +1133,8 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                           <option value="USA Fashion (New York)">USA Fashion (New York)</option>
                           <option value="Germany / DACH">Germany / DACH</option>
                           <option value="France / Paris">France / Paris</option>
+                          <option value="Ireland">Ireland</option>
+                          <option value="Japan">Japan</option>
                           <option value="South Korea (Seoul)">South Korea (Seoul)</option>
                           <option value="Other Global Market">Other Global Market</option>
                         </select>
@@ -1246,6 +1240,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                       />
                     </div>
 
+                    <p className="text-[11px] leading-relaxed text-[#65736c]">By submitting, you are asking our team to contact you about this sourcing enquiry. Please do not include confidential personal information or payment details. Your submission does not subscribe you to marketing emails.</p>
                     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-[11px] text-[#65736c]">
                         Need internal BOM/FOB tools?{' '}
@@ -1276,11 +1271,14 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
       </main>
 
+      <section aria-label="International markets" className="bg-[#e8ede3] px-5 py-9">
+        <div className="mx-auto max-w-[1200px]"><h2 className="font-serif text-2xl text-[#163b30]">Sourcing for international fashion markets</h2><p className="mt-2 text-sm text-[#52615a]">Explore how our Dublin and Dhaka teams can support your next collection.</p><nav className="mt-4 flex flex-wrap gap-2"><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/uk.html">United Kingdom</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/usa.html">United States</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/eu.html">European Union</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/ireland.html">Ireland</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/japan.html">Japan</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/south-korea.html">South Korea</a></nav></div>
+      </section>
       {/* FOOTER */}
       <footer className="bg-[#102d24] py-6 text-[#c7d3cb]">
         <div className="mx-auto flex w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))] flex-wrap items-center justify-between gap-4 text-[11px]">
           <span>
-            © 2026 {company.companyName} · Apparel buying-house &amp; merchandising platform.
+            © 2026 {company.companyName} · Apparel buying-house &amp; merchandising platform. Dublin, Ireland · Dhaka, Bangladesh.
           </span>
           <nav aria-label="Footer" className="flex flex-wrap items-center gap-5">
             <button

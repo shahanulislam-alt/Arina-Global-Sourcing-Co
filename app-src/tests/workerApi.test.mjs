@@ -228,3 +228,39 @@ test('homepage showcase is explicitly published, ordered and removable; only adm
   const cleared = await (await worker.fetch(new Request(base),env)).json();
   assert.equal(cleared.albums['homepage-presentations'].filter(slot=>slot.imageUrl).length,0);
 });
+
+test('approved users have isolated workspaces, cannot publish or administer, and lose access when revoked', async () => {
+  const env = createMockEnv();
+  const member = 'member@example.com';
+  const admin = await adminHeaders();
+  const memberHeader = {'Cf-Access-Jwt-Assertion': await token({email:member})};
+  const host = 'https://example.workers.dev';
+  const req = (path,headers,method='GET',body) => worker.fetch(new Request(host+path,{method,headers:{...headers,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+  assert.equal((await req('/api/auth/session',memberHeader)).status,403);
+  assert.equal((await req('/api/access-members',admin,'POST',{email:member,active:true})).status,200);
+  assert.equal((await (await req('/api/auth/session',memberHeader)).json()).role,'Merchandiser');
+  assert.equal((await req('/api/workspace-state',admin,'PUT',{records:{arina_buyers_v2:'admin-data'}})).status,200);
+  assert.equal((await req('/api/workspace-state',memberHeader,'PUT',{records:{arina_buyers_v2:'member-data',arina_vault_key:'secret',arina_company_v2:'forbidden'}})).status,200);
+  assert.deepEqual((await (await req('/api/workspace-state',memberHeader)).json()).records,{arina_buyers_v2:'member-data'});
+  assert.equal((await (await req('/api/workspace-state',admin)).json()).records.arina_buyers_v2,'admin-data');
+  for (const [path,method] of [['/api/access-members','GET'],['/api/access-members','POST'],['/api/product-albums/homepage-presentations','PUT'],['/api/workspace-state','DELETE'],['/api/inquiries','GET'],['/api/providers/budget','POST'],['/api/marketing/draft','POST']]) {
+    assert.equal((await req(path,memberHeader,method,method==='POST'||method==='PUT'?{}:undefined)).status,403,path);
+  }
+  const file={fileName:'private.pdf',mimeType:'application/pdf',dataUrl:'data:application/pdf;base64,YQ=='};
+  assert.equal((await req('/api/presentations/shared-id',admin,'PUT',file)).status,200);
+  assert.equal((await req('/api/presentations/shared-id',memberHeader)).status,404);
+  assert.equal((await req('/api/presentations/shared-id',memberHeader,'PUT',{...file,fileName:'member.pdf'})).status,200);
+  assert.equal((await (await req('/api/presentations/shared-id',admin)).json()).fileName,'private.pdf');
+  assert.equal((await req('/api/access-members',admin,'POST',{email:member,active:false})).status,200);
+  assert.equal((await req('/api/auth/session',memberHeader)).status,403);
+});
+test('second configured admin is recognized but cannot be modified as an ordinary member', async () => {
+  const env=createMockEnv();
+  env.ACCESS_ADMIN_EMAILS=email+',second@example.com';
+  const headers={'Cf-Access-Jwt-Assertion':await token({email:'second@example.com'}),'Content-Type':'application/json'};
+  const host='https://example.workers.dev';
+  const session=await worker.fetch(new Request(host+'/api/auth/session',{headers}),env);
+  assert.equal((await session.json()).role,'Administrator');
+  const change=await worker.fetch(new Request(host+'/api/access-members',{method:'POST',headers,body:JSON.stringify({email:'second@example.com',active:false})}),env);
+  assert.equal(change.status,400);
+});

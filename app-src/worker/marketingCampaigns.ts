@@ -28,7 +28,7 @@ export function validateProfiles(value:unknown):SocialProfiles {
   return result;
 }
 const markets=['UK','USA','EU','Japan','South Korea'];
-const topics=['Circular knit and jersey collections','Woven and tailored apparel','Seasonal outerwear and layering','Knitwear and fabric development','Sampling, FOB costing and production follow-up'];
+const topics=['Circular knit and jersey collections','Woven and tailored apparel','Seasonal outerwear and layering','Knitwear and gymwear development','Denim apparel','Caps, towels, bedding and handicrafts','Sampling, FOB costing and production follow-up'];
 export function campaignSpec(scheduledTime:number) {
   const date=new Date(scheduledTime);
   const day=date.getUTCDay();
@@ -41,6 +41,7 @@ export function campaignTemplate(market:string,topic:string) {
   const intro=topic+' — apparel development and sourcing for fashion brands and retail buyers in '+market+'.';
   const copy='Arina Global Sourcing Co. connects your next collection brief with our Dublin and Dhaka merchandising teams. Discuss fabric options, sampling, FOB costing and production coordination.';
   const link=(platform:string)=>'https://arinaglobalsourcing.com/?utm_source='+platform.toLowerCase()+'&utm_medium=social&utm_campaign=buyer-enquiry#contact';
-  return 'LINKEDIN\n'+intro+'\n'+copy+'\nRequest a sourcing discussion: '+link('LinkedIn')+'\n\nFACEBOOK\n'+intro+'\n'+copy+'\nShare your buyer brief: '+link('Facebook')+'\n\nINSTAGRAM\n'+intro+'\n'+copy+'\nVisit the enquiry link in the company bio.\n#ApparelSourcing #FashionBuying #GarmentSourcing\n\nYOUTUBE\nTitle: '+topic+' | Arina Global Sourcing\n30-second video: Open with approved collection imagery, then show fabric and product details, finish with the company contact and enquiry link: '+link('YouTube')+'\n\nTIKTOK\n20-second storyboard: approved garment lookbook, close-up fabrication, then “Share your next sourcing brief.” Use the company bio link.\n\nVisual brief: use approved company product photos only. Review all copy before publishing.';
+  const profile='Company profile: https://arinaglobalsourcing.com/company-profile.pdf';
+  return 'LINKEDIN\n'+intro+'\n'+copy+'\nRequest a sourcing discussion: '+link('LinkedIn')+'\n'+profile+'\n\nFACEBOOK\n'+intro+'\n'+copy+'\nShare your buyer brief: '+link('Facebook')+'\n'+profile+'\n\nINSTAGRAM\n'+intro+'\n'+copy+'\nVisit the enquiry link in the company bio.\n#ApparelSourcing #FashionBuying #GarmentSourcing\n\nYOUTUBE\nTitle: '+topic+' | Arina Global Sourcing\n30-second video: Open with approved collection imagery, then show fabric and product details, finish with the company contact and enquiry link: '+link('YouTube')+'\n\nTIKTOK\n20-second storyboard: approved garment lookbook, close-up fabrication, then “Share your next sourcing brief.” Use the company bio link.\n\nVisual brief: use approved company product photos only. Review all copy before publishing.';
 }
 export const LEAD_STAGES=['Received','Under Review','Contacted','Quoted','Order Confirmed','Closed'] as const;

@@ -295,7 +295,7 @@ test('social profiles are public read, admin-only write and reject off-platform 
 });
 test('scheduled campaign creates one template draft per run without sending or publishing', async () => {
   const env=createMockEnv(), host='https://example.workers.dev', path='/api/marketing/campaigns';
-  const controller={cron:'0 3 * * 2,5',scheduledTime:Date.parse('2026-12-15T03:00:00Z')};
+  const controller={cron:'0 3 * * TUE,FRI',scheduledTime:Date.parse('2026-12-15T03:00:00Z')};
   const headers={...await adminHeaders(),'Content-Type':'application/json'};
   const request=(method='GET',body)=>worker.fetch(new Request(host+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
   await worker.scheduled(controller,env);await worker.scheduled(controller,env);

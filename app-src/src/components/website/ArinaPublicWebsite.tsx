@@ -38,6 +38,7 @@ import {
 } from '../../services/inquiryService';
 import { ProductCategoryModal } from './ProductCategoryModal';
 import { ProductAlbumModal } from './ProductAlbumModal';
+import { HomepagePresentationShowcase } from './HomepagePresentationShowcase';
 import { CompanyProfileModal } from './CompanyProfileModal';
 
 interface ArinaPublicWebsiteProps {
@@ -345,6 +346,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               </div>
 
               <div className="lg:col-span-5 lg:pb-2">
+                <HomepagePresentationShowcase />
                 <p className="max-w-md text-[15px] leading-relaxed text-[#52615a]">
                   Arina Global Sourcing Co. supports apparel brands with product development,
                   garment sourcing, merchandising, costing, and production follow-up—keeping product

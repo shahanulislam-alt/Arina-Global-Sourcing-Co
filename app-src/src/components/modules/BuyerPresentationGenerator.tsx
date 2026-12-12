@@ -49,6 +49,7 @@ import {
   ExtendedBuyerPresentationDeck,
   buildEditorialSlideList,
   deleteEditorialSlide,
+  createEmptyPresentation,
 } from '../../services/editorialDeckService';
 import { EditorialSlideRenderer } from './presentationSlides/EditorialDeckSlides';
 import { exportFullBuyerDeckToPPTX } from '../../services/pptxExportService';
@@ -158,33 +159,6 @@ function extractPromptHints(
   };
 }
 
-function createEmptyPresentation(): ExtendedBuyerPresentationDeck {
-  return {
-    id: '',
-    metadata: {
-      buyerName: '', season: '', targetMarket: '', productCategory: '',
-      priceTier: 'Mid-Market / Elevated', deckTitle: '', deckSubtitle: '',
-      dateGenerated: '', companyName: 'ARINA GLOBAL SOURCING CO.',
-      factoryUnits: '', leadDesigner: '', confidentiality: '',
-    },
-    slide1TrendConcept: { conceptTitle: '', targetBuyerContext: '', consumerInsight: '',
-      macroDrivers: '', lifestyleShifts: '', textileDirection: '', keyThemes: [] },
-    slide2ColorPalette: { storyTitle: '', storyDescription: '', palette: [] },
-    slideFinalMoqLeadTime: { moqPerStyle: '', moqPerColorway: '', dyeLotMinimum: '',
-      protoSamplingDays: '', fitApprovalDays: '', bulkProductionDays: '', commercialIncoterm: '',
-      paymentTerms: '', dutyFreeAdvantage: '', complianceCertifications: [], factoryLocation: '' },
-    styles: [],
-    editorial: {
-      cover: { seasonBadge: '', title: '', subtitle: '', heroImageUrl: '', heroImagePrompt: '' },
-      collectionIntent: { headline: '', summary: '', pillars: [], disclaimerNote: '' },
-      materialPlatforms: [], divisionIntros: [],
-      developmentPlan: { coreVolume: [], fashionTest: [], functionalCapsule: [], nextGate: '' },
-      researchSources: { introNote: '', brandBenchmarksAnalyzed: [], sources: [], disclaimerNote: '' },
-    },
-    excludedEditorialSlides: ['cover', 'intent', 'colour-materials', 'range-overview', 'development-plan', 'research-sources'],
-  };
-}
-
 export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProps> = ({
   onNavigateToCosting,
   onOpenApiVault,
@@ -284,7 +258,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
       modelPhotoUrl: '', productPhotoUrl: '', detailFabricPhotoUrl: '', detailHemPhotoUrl: '',
       visualSource: 'user-uploaded',
     };
-    const updated = { ...deck, metadata: { ...deck.metadata, buyerName, season, targetMarket, productCategory, priceTier, department }, styles: [...deck.styles, newStyle] };
+    const updated = { ...deck, metadata: totalSlides ? deck.metadata : { ...deck.metadata, buyerName, season, targetMarket, productCategory, priceTier, department }, styles: [...deck.styles, newStyle] };
     setDeck(updated);
     const addedIndex = updated.editorial ? buildEditorialSlideList(updated).findIndex(d => d.kind === 'style' && d.styleIndex === updated.styles.length - 1) : updated.styles.length + 1;
     setActiveSlideIndex(Math.max(0, addedIndex));

@@ -300,6 +300,9 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
           </div>
         </div>
 
+        {/* Visible on the first screen, even before social profile URLs are configured. */}
+        <PublicSocialLinks compact />
+
         {/* Mobile Dropdown Navigation */}
         {mobileMenuOpen && (
           <div className="border-t border-[#dce3db] bg-[#f6f7f1] px-5 py-4 xl:hidden">

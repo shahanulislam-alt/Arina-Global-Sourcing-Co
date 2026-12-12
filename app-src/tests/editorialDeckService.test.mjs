@@ -4,6 +4,7 @@ import {
   editorialDeckService,
   buildEditorialSlideList,
   deleteEditorialSlide,
+  createEmptyPresentation,
 } from '../src/services/editorialDeckService.ts';
 
 test('editorialDeckService generates 20-slide dual-division UK/EU deck matching sample structure', () => {
@@ -191,4 +192,15 @@ test('delete exactly the selected editorial slide, renumber and retain remaining
   let remaining = revised;
   while(buildEditorialSlideList(remaining).length>1) remaining=deleteEditorialSlide(remaining,0);
   assert.equal(deleteEditorialSlide(remaining,0),remaining);
+});
+
+test('new presentation opens empty with no sample styles, images or framing slides', () => {
+  const deck = createEmptyPresentation();
+  assert.equal(buildEditorialSlideList(deck).length, 0);
+  assert.deepEqual(deck.styles, []);
+  assert.deepEqual(deck.slide2ColorPalette.palette, []);
+  assert.equal(deck.editorial.cover.heroImageUrl, '');
+  assert.deepEqual(deck.editorial.researchSources.sources, []);
+  assert.equal(deck.metadata.buyerName, '');
+  assert.equal(createEmptyPresentation().styles.length, 0);
 });

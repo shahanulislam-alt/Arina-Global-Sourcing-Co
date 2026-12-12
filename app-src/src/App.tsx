@@ -96,6 +96,13 @@ export default function App() {
   };
   const [viewMode, setViewMode] = useState<'website' | 'portal'>(readViewMode);
   useEffect(() => {
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (viewMode === 'portal') {
+      if (!meta) { meta = document.createElement('meta'); meta.name = 'robots'; document.head.appendChild(meta); }
+      meta.content = 'noindex, nofollow';
+    } else if (meta) meta.remove();
+  }, [viewMode]);
+  useEffect(() => {
     const onPopState = () => setViewMode(readViewMode());
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -411,19 +418,19 @@ export default function App() {
 
       {/* CAD Gateway Engine Settings Modal */}
       <CadEngineModal
-        isOpen={isCadModalOpen}
+        isOpen={isAdmin && isCadModalOpen}
         onClose={() => setIsCadModalOpen(false)}
       />
 
       {/* Gemini AI Connection & Quota Management Modal */}
       <GeminiConnectionModal
-        isOpen={isGeminiModalOpen}
+        isOpen={isAdmin && isGeminiModalOpen}
         onClose={() => setIsGeminiModalOpen(false)}
       />
 
       {/* API key configuration modal */}
       <ApiKeyVaultModal
-        isOpen={isApiVaultOpen}
+        isOpen={isAdmin && isApiVaultOpen}
         onClose={() => setIsApiVaultOpen(false)}
       />
     </div>

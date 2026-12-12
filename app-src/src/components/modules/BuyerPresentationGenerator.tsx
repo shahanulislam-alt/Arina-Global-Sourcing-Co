@@ -291,14 +291,17 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   };
 
   // Remove only the selected slide, not the last style.
-  const canDeleteSlide = totalSlides > 1 && (Boolean(deck.editorial) || (activeSlideIndex >= 2 && activeSlideIndex < totalSlides - 1));
-  const handleDeleteSlide = () => {
-    if (!canDeleteSlide || isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx) return;
-    if (!window.confirm('Delete slide ' + (activeSlideIndex + 1) + ': ' + getSlideTitle(activeSlideIndex) + '? Save the revised presentation to keep a new copy.')) return;
-    setDeck(prev => prev.editorial ? deleteEditorialSlide(prev, activeSlideIndex) : {
-      ...prev, styles: prev.styles.filter((_, i) => i !== activeSlideIndex - 2)
+  const slideEditBusy = isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx;
+  const canDeleteSlideAt = (index: number) => totalSlides > 1 && index >= 0 && index < totalSlides &&
+    (Boolean(deck.editorial) || (index >= 2 && index < totalSlides - 1));
+  const canDeleteSlide = canDeleteSlideAt(activeSlideIndex);
+  const handleDeleteSlide = (index: number = activeSlideIndex) => {
+    if (!canDeleteSlideAt(index) || slideEditBusy) return;
+    if (!window.confirm('Delete slide ' + (index + 1) + ': ' + getSlideTitle(index) + '? Save the revised presentation to keep a new copy.')) return;
+    setDeck(prev => prev.editorial ? deleteEditorialSlide(prev, index) : {
+      ...prev, styles: prev.styles.filter((_, i) => i !== index - 2)
     });
-    setActiveSlideIndex(i => Math.max(0, Math.min(i, totalSlides - 2)));
+    setActiveSlideIndex(i => Math.max(0, Math.min(i > index ? i - 1 : i, totalSlides - 2)));
     setViewMode('slide');
     setSaveNotice(null);
   };
@@ -1185,7 +1188,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                 <Plus className="h-3 w-3" />
                 <span>Style</span>
               </button>
-              <button type="button" onClick={handleDeleteSlide}
+              <button type="button" onClick={() => handleDeleteSlide()}
                 disabled={!canDeleteSlide || isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx}
                 className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-40"
                 title="Delete selected slide">
@@ -1255,18 +1258,18 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               const isPaletteThumb = desc ? desc.kind === 'colour-materials' : idx === 1;
               const styleThumb = desc?.kind === 'style' ? deck.styles[desc.styleIndex] : !deck.editorial && idx >= 2 && idx < totalSlides - 1 ? deck.styles[idx - 2] : undefined;
               return (
+                <div key={desc?.kind === 'style' ? 'style-' + styleThumb?.styleNumber + '-' + idx : 'thumb-' + idx} className="relative w-28 min-w-28 shrink-0 rounded-xl">
                 <button
-                  key={`thumb-${idx}`}
                   type="button"
                   onClick={() => { setActiveSlideIndex(idx); setViewMode('slide'); }}
                   aria-label={`Preview slide ${idx + 1}: ${getSlideTitle(idx)}`}
-                  className={`min-w-28 w-28 rounded-xl border bg-white p-2 text-left shrink-0 transition-all ${
+                  className={`w-full rounded-xl border bg-white p-2 text-left transition-all ${
                     activeSlideIndex === idx
                       ? 'border-teal-600 ring-2 ring-teal-100 shadow-xs'
                       : 'border-slate-200 hover:border-slate-400'
                   }`}
                 >
-                  <div className="flex h-11 items-end justify-between rounded-lg bg-gradient-to-br from-[#f7f5ee] to-emerald-50 p-1.5 overflow-hidden">
+                  <div className="flex h-11 items-end justify-between rounded-lg bg-gradient-to-br from-[#f7f5ee] to-emerald-50 p-1.5 pr-6 overflow-hidden">
                     <span className="text-[9px] font-bold text-[#163b30]">{String(idx + 1).padStart(2, '0')}</span>
                     {isPaletteThumb && (
                       <span className="flex gap-0.5">
@@ -1281,6 +1284,14 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                   </div>
                   <span className="mt-1 block truncate text-[9px] font-semibold text-slate-700">{getSlideTitle(idx)}</span>
                 </button>
+                <button type="button" onClick={() => handleDeleteSlide(idx)}
+                  disabled={!canDeleteSlideAt(idx) || slideEditBusy}
+                  aria-label={`Delete slide ${idx + 1}: ${getSlideTitle(idx)}`}
+                  title={`Delete slide ${idx + 1}`}
+                  className="absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-red-200 bg-white text-red-700 shadow-sm hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-30 disabled:cursor-not-allowed">
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                </div>
               );
             })}
           </div>

@@ -8,7 +8,7 @@ export default defineConfig({
     compatibilityDate: '2026-12-04',
     compatibilityFlags: ['nodejs_compat', 'fetch_redirect_error'],
     workersDev: true,
-    triggers: [triggers.scheduled({ schedule: '0 3 * * 2,5' })],
+    triggers: [triggers.scheduled({ schedule: '0 3 * * TUE,FRI' })],
     observability: {
       enabled: true,
       headSamplingRate: 1,

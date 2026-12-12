@@ -27,6 +27,7 @@ import {
 import { NavigationModule } from '../../types';
 
 interface SidebarProps {
+  isAdmin?: boolean;
   activeModule: NavigationModule;
   onSelectModule: (module: NavigationModule) => void;
   isOpenMobile: boolean;
@@ -36,6 +37,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  isAdmin = true,
   activeModule,
   onSelectModule,
   isOpenMobile,
@@ -109,6 +111,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
+          {isAdmin && <>
+            <button type="button" onClick={() => handleItemClick('user-access')} className="flex w-full items-center gap-2 rounded-lg border border-teal-500/30 px-3 py-2.5 text-left font-bold text-teal-200 hover:bg-teal-900/50"><ShieldCheck className="h-4 w-4" /> User Access Manager</button>
           <button type="button" onClick={() => handleItemClick('website-presentations')}
             className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left font-bold transition-colors ${activeModule === 'website-presentations' ? 'border-teal-400 bg-teal-500/20 text-teal-100' : 'border-teal-500/30 bg-teal-950/30 text-teal-200 hover:bg-teal-900/50'}`}>
             <Presentation className="h-4 w-4 shrink-0" />
@@ -133,6 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
           </button>
 
+          </>}
           <section className="rounded-xl border border-teal-500/20 bg-slate-900/40 p-1.5">
             <button
               type="button"
@@ -467,6 +472,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <ChevronRight className={`h-3 w-3 shrink-0 ${activeModule === 'shipping-documents' ? 'opacity-100 text-teal-400' : 'opacity-0 group-hover:opacity-100 text-slate-500'}`} />
             </button>
 
+            {isAdmin && <>
             {/* ADMIN PRODUCT ALBUM MANAGER TAB */}
             <button
               onClick={() => handleItemClick('product-albums')}
@@ -502,6 +508,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 VAULT
               </span>
             </button>
+            </>}
           </div>
             </div>}
           </section>

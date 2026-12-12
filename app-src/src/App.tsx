@@ -42,6 +42,7 @@ import { ConsumptionReportView } from './components/modules/ConsumptionReportVie
 import { ReportsAnalytics } from './components/modules/ReportsAnalytics';
 import { CompanySettings } from './components/modules/CompanySettings';
 import { KeyInputManager } from './components/modules/KeyInputManager';
+import { MarketingStudio } from './components/modules/MarketingStudio';
 import { UserAccessManager } from './components/modules/UserAccessManager';
 import { AdminProductAlbumManager } from './components/modules/AdminProductAlbumManager';
 
@@ -148,7 +149,7 @@ export default function App() {
   };
 
   const isAdmin = runtime === 'local' || currentUser?.role === 'Administrator';
-  const adminModules = ['user-access','website-presentations','product-albums','settings','key-input'];
+  const adminModules = ['marketing-studio','user-access','website-presentations','product-albums','settings','key-input'];
   const renderModuleContent = () => {
     if (!isAdmin && adminModules.includes(activeModule)) return <p>Administrator permission required.</p>;
     switch (activeModule) {
@@ -272,6 +273,7 @@ export default function App() {
         return <ConsumptionReportView />;
       case 'reports':
         return <ReportsAnalytics />;
+      case 'marketing-studio': return <MarketingStudio />;
       case 'user-access': return <UserAccessManager />;
       case 'website-presentations':
         return <AdminProductAlbumManager key="website-presentations" homepageOnly adminEmail={currentUser?.email || ''} />;
@@ -375,7 +377,7 @@ export default function App() {
         isOpenMobile={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
         onBackToWebsite={handleBackToWebsite}
-        onOpenApiVault={() => setIsApiVaultOpen(true)}
+        onOpenApiVault={isAdmin ? () => setIsApiVaultOpen(true) : undefined}
       />
 
       {/* Main View Area */}
@@ -386,7 +388,7 @@ export default function App() {
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           onOpenCadModal={() => setIsCadModalOpen(true)}
           onOpenGeminiModal={() => setIsGeminiModalOpen(true)}
-          onOpenApiVault={() => setIsApiVaultOpen(true)}
+          onOpenApiVault={isAdmin ? () => setIsApiVaultOpen(true) : undefined}
           onResetDemo={handleResetDemo}
           currentUser={currentUser}
           syncStatus={syncStatus}

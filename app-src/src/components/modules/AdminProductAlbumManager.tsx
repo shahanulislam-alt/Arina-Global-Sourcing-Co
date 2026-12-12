@@ -25,6 +25,7 @@ const ADMIN_ALBUM_CATEGORIES = [HOMEPAGE_PRESENTATION_CATEGORY, ...PRODUCT_CATEG
 
 interface AdminProductAlbumManagerProps {
   adminEmail: string;
+  homepageOnly?: boolean;
 }
 
 function formatTitleFromFilename(fileName: string, fallback: string): string {
@@ -69,6 +70,7 @@ async function readImageFileOptimized(file: File): Promise<string> {
 
 export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> = ({
   adminEmail,
+  homepageOnly = false,
 }) => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
     ADMIN_ALBUM_CATEGORIES[0].id
@@ -85,6 +87,9 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
   const [dirtyCategories, setDirtyCategories] = useState<Record<string, boolean>>({});
   const [isLoadingServer, setIsLoadingServer] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
+  const presentationInput = useRef<HTMLInputElement | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
@@ -108,10 +113,16 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
   useEffect(() => {
     let active = true;
     setIsLoadingServer(true);
-    productAlbumService
-      .fetchAllAlbumsFromServer()
+    const loadAlbums = homepageOnly ? fetch('/api/product-albums', { cache: 'no-store' }).then(async res => {
+      if (!res.ok) throw new Error('Unable to load published slides. Reload before editing.');
+      const data = await res.json();
+      if (!data.albums || typeof data.albums !== 'object') throw new Error('Invalid album response.');
+      return data.albums as Record<string, ProductAlbumSlot[]>;
+    }) : productAlbumService.fetchAllAlbumsFromServer();
+    loadAlbums
       .then((serverMap) => {
         if (!active) return;
+        setServerReady(true);
         setAlbumsByCategory(() => {
           const next: Record<string, ProductAlbumSlot[]> = {};
           for (const cat of ADMIN_ALBUM_CATEGORIES) {
@@ -120,6 +131,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
           return next;
         });
       })
+      .catch(() => { if (active) setStatusBanner({ type: 'error', text: 'Unable to load published slides. Reload before editing.' }); })
       .finally(() => {
         if (active) setIsLoadingServer(false);
       });
@@ -127,7 +139,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
     return () => {
       active = false;
     };
-  }, []);
+  }, [homepageOnly]);
 
   const updateCategorySlots = (
     categoryId: string,
@@ -262,6 +274,8 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
   };
 
   const handleSaveCategory = async () => {
+    if (isImporting || isLoadingServer || !serverReady || isSaving) return;
+    if (homepageOnly && !window.confirm('Publish these selected slides on the public company website? Only use materials approved for public viewing.')) return;
     setIsSaving(true);
     setStatusBanner(null);
     const result = await productAlbumService.saveCategoryAlbumAsAdmin(
@@ -289,6 +303,30 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
     }
   };
 
+  const handlePresentationImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || isImporting || isSaving || isLoadingServer || !serverReady) return;
+    const emptySlots = activeSlots.filter(slot => !slot.imageUrl);
+    if (!emptySlots.length) { setStatusBanner({ type: 'error', text: 'All 20 slots are occupied. Clear slides before importing.' }); return; }
+    setIsImporting(true);
+    setStatusBanner({ type: 'info', text: 'Converting your presentations locally. No files have been published.' });
+    try {
+      const { importWebsitePresentation } = await import('../../services/websitePresentationImport');
+      const imported: { title: string; imageUrl: string }[] = [];
+      for (const file of files) {
+        imported.push(...await importWebsitePresentation(file, emptySlots.length - imported.length));
+      }
+      const additions = new Map(emptySlots.slice(0, imported.length).map((slot,i) => [slot.slotNumber, imported[i]]));
+      updateCategorySlots(HOMEPAGE_PRESENTATION_CATEGORY.id, prev => prev.map(slot => {
+        const item = additions.get(slot.slotNumber);
+        return item ? { ...slot, ...item, isCustomUpload: true } : slot;
+      }));
+      setStatusBanner({ type: 'info', text: 'Imported ' + imported.length + ' slides. Review the previews, adjust the sequence, then Save & Publish. Nothing is public until you publish.' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: (err instanceof Error ? err.message : 'Presentation import failed.') + ' No slides were added.' });
+    } finally { setIsImporting(false); }
+  };
   const isHomepage = selectedCategory.id === HOMEPAGE_PRESENTATION_CATEGORY.id;
   const existingImages = PRODUCT_CATEGORIES.flatMap(cat =>
     (albumsByCategory[cat.id] || []).filter(slot => slot.imageUrl).map(slot => ({
@@ -310,8 +348,9 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
   const isDirty = Boolean(dirtyCategories[selectedCategory.id]);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-12">
+    <fieldset disabled={isImporting || isSaving || isLoadingServer || !serverReady} className="mx-auto max-w-7xl min-w-0 space-y-6 border-0 p-0 pb-12">
       {/* Hidden File Inputs */}
+      {homepageOnly && <input ref={presentationInput} type="file" multiple accept=".pdf,.pptx" onChange={handlePresentationImport} className="hidden" />}
       <input
         ref={singleFileInputRef}
         type="file"
@@ -337,7 +376,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
               Admin-Only Website Catalog Control
             </div>
             <h1 className="text-2xl font-bold tracking-tight">
-              Product Album Manager (01–20 Pictures per Category)
+              {homepageOnly ? "Website Presentation Manager" : "Product Album Manager (01–20 Pictures per Category)"}
             </h1>
             <p className="max-w-2xl text-xs leading-relaxed text-emerald-100/80">
               Upload, reorder/replace, caption, or remove up to 20 style presentation pictures per
@@ -360,7 +399,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
 
       {/* Category Switcher Tabs */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {ADMIN_ALBUM_CATEGORIES.map((cat) => {
+        {(homepageOnly ? [HOMEPAGE_PRESENTATION_CATEGORY] : ADMIN_ALBUM_CATEGORIES).map((cat) => {
           const catSlots = albumsByCategory[cat.id] || buildDefaultAlbumSlots(cat);
           const count = catSlots.filter((s) => Boolean(s.imageUrl)).length;
           const active = cat.id === selectedCategory.id;
@@ -420,12 +459,13 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
               {selectedCategory.title} — Album Slots 01–20
             </h2>
             <p className="text-xs text-slate-500">
-              {publishedCount} of 20 pictures loaded · Supports JPG, PNG, WebP presentations
+              {publishedCount} of 20 slides loaded · {homepageOnly ? "PDF, flattened PPTX, JPG, PNG, WebP" : "JPG, PNG, WebP"}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {homepageOnly && <button type="button" disabled={isImporting || isSaving || !serverReady} onClick={() => presentationInput.current?.click()} className="inline-flex items-center gap-2 rounded-lg bg-[#163b30] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"><FolderUp className="h-4 w-4" />{isImporting ? "Converting slides..." : "Upload PDF / PPTX"}</button>}
           <button
             type="button"
             onClick={() => bulkFileInputRef.current?.click()}
@@ -482,7 +522,7 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
 
       {isHomepage && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
         <strong>Homepage slideshow:</strong> Upload approved JPG, PNG or WebP presentation slides, or select a picture from an existing product album. Use the order controls, then Save &amp; Publish. The public homepage displays nonempty slots in order, one every five seconds. Remove any slot to unpublish it on the next save. Never publish confidential buyer materials.
-        <p className="mt-1 text-xs">For PDF or PowerPoint, export the pages/slides as images first. Landscape 4:3 works best.</p>
+        <p className="mt-1 text-xs">{homepageOnly ? "PDF pages are converted automatically. PPTX works for flattened full-slide picture decks; export editable or complex decks as PDF for accurate rendering. Maximum 25 MB per source file and 20 homepage slides total. The original files remain on your device; only the selected image previews are published." : "For PDF or PPTX import, open Website Presentations in the GarmentFlow AI sidebar."}</p>
       </div>}
       {/* 20-Slot Grid (01 through 20) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -581,6 +621,6 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
           </div>
         ))}
       </div>
-    </div>
+    </fieldset>
   );
 };

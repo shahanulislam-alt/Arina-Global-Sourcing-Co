@@ -22,6 +22,7 @@ import {
   X,
   AppWindow,
   Images,
+  Globe,
 } from 'lucide-react';
 import { NavigationModule } from '../../types';
 
@@ -31,6 +32,7 @@ interface SidebarProps {
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   onOpenApiVault?: () => void;
+  onBackToWebsite?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -39,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpenMobile,
   onCloseMobile,
   onOpenApiVault,
+  onBackToWebsite,
 }) => {
   const [isAppExpanded, setIsAppExpanded] = useState(true);
   const handleItemClick = (id: NavigationModule) => {
@@ -96,6 +99,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="h-4 w-4 shrink-0 text-center">⌂</span>
             <span>Home</span>
           </button>
+
+          {onBackToWebsite && (
+            <button type="button" onClick={onBackToWebsite}
+              className="flex w-full items-center gap-2.5 rounded-lg border border-teal-500/35 bg-teal-950/40 px-3 py-2.5 text-left font-bold text-teal-200 hover:bg-teal-900/60 focus-visible:ring-2 focus-visible:ring-teal-300"
+              title="Return to the public Arina Global Sourcing website without signing out">
+              <Globe className="h-4 w-4 shrink-0" />
+              <span>Company Website</span>
+            </button>
+          )}
 
           {/* TOP-LEVEL ADMIN PRODUCT ALBUM SHORTCUT (Always visible without scrolling) */}
           <button

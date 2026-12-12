@@ -39,6 +39,7 @@ import {
 import { ProductCategoryModal } from './ProductCategoryModal';
 import { ProductAlbumModal } from './ProductAlbumModal';
 import { PUBLIC_OFFICES, MERCHANDISING_EMAIL } from '../../data/publicCompanyContacts';
+import { PublicSocialLinks } from './PublicSocialLinks';
 import { HomepagePresentationShowcase } from './HomepagePresentationShowcase';
 import { CompanyProfileModal } from './CompanyProfileModal';
 
@@ -164,7 +165,9 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
     setIsSubmittingBrief(true);
     try {
-      const { brief } = await inquiryService.submitBrief(briefForm);
+      const utm = new URLSearchParams(window.location.search).get('utm_source');
+      const source = utm && /^[a-z0-9_-]{1,40}$/i.test(utm) ? 'Social: '+utm : 'Arina Public Website';
+      const { brief } = await inquiryService.submitBrief({...briefForm,source});
       setLatestSubmittedBrief(brief);
       setSubmittedBriefs((prev) => [brief, ...prev.filter((b) => b.id !== brief.id)]);
       setBriefForm((prev) => ({
@@ -1239,7 +1242,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                       />
                     </div>
 
-                    <label className="flex items-start gap-2 text-xs text-[#52615a]"><input type="checkbox" checked={briefForm.marketingConsent === true} onChange={e=>setBriefForm({...briefForm,marketingConsent:e.target.checked})}/> Optional: I agree to receive occasional apparel collection updates and may unsubscribe at any time.</label>
+                    <label className="flex items-start gap-2 text-xs text-[#52615a]"><input type="checkbox" checked={briefForm.marketingConsent === true} onChange={e=>setBriefForm({...briefForm,marketingConsent:e.target.checked})}/> Optional: I agree to receive occasional apparel collection updates. To withdraw consent, email our merchandising desk.</label>
                     <p className="text-[11px] leading-relaxed text-[#65736c]">By submitting, you are asking our team to contact you about this sourcing enquiry. Please do not include confidential personal information or payment details. Marketing updates are optional and require the separate checkbox above.</p>
                     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-[11px] text-[#65736c]">
@@ -1275,6 +1278,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         <div className="mx-auto max-w-[1200px]"><h2 className="font-serif text-2xl text-[#163b30]">Sourcing for international fashion markets</h2><p className="mt-2 text-sm text-[#52615a]">Explore how our Dublin and Dhaka teams can support your next collection.</p><nav className="mt-4 flex flex-wrap gap-2"><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/uk.html">United Kingdom</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/usa.html">United States</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/eu.html">European Union</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/ireland.html">Ireland</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/japan.html">Japan</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/south-korea.html">South Korea</a></nav></div>
       </section>
       {/* FOOTER */}
+      <PublicSocialLinks />
       <footer className="bg-[#102d24] py-6 text-[#c7d3cb]">
         <div className="mx-auto flex w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))] flex-wrap items-center justify-between gap-4 text-[11px]">
           <span>

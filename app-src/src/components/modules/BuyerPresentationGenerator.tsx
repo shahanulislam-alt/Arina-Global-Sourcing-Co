@@ -31,6 +31,8 @@ import {
   Pencil,
   SlidersHorizontal,
   MessageSquare,
+  Trash2,
+  Save,
 } from 'lucide-react';
 import { Slide1TrendConceptCard } from './presentationSlides/Slide1TrendConceptCard';
 import { Slide2ColorPaletteCard } from './presentationSlides/Slide2ColorPaletteCard';
@@ -46,6 +48,7 @@ import {
   editorialDeckService,
   ExtendedBuyerPresentationDeck,
   buildEditorialSlideList,
+  deleteEditorialSlide,
 } from '../../services/editorialDeckService';
 import { EditorialSlideRenderer } from './presentationSlides/EditorialDeckSlides';
 import { exportFullBuyerDeckToPPTX } from '../../services/pptxExportService';
@@ -287,15 +290,17 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
     setSlideCount((prev) => Math.min(20, prev + 1));
   };
 
-  // Remove last style slide
-  const handleRemoveStyleSlide = () => {
-    if (deck.styles.length <= 1) return;
-    setDeck((prev) => ({
-      ...prev,
-      styles: prev.styles.slice(0, prev.styles.length - 1),
-    }));
-    setSlideCount((prev) => Math.max(15, prev - 1));
-    setActiveSlideIndex((prev) => Math.max(0, Math.min(prev, totalSlides - 2)));
+  // Remove only the selected slide, not the last style.
+  const canDeleteSlide = totalSlides > 1 && (Boolean(deck.editorial) || (activeSlideIndex >= 2 && activeSlideIndex < totalSlides - 1));
+  const handleDeleteSlide = () => {
+    if (!canDeleteSlide || isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx) return;
+    if (!window.confirm('Delete slide ' + (activeSlideIndex + 1) + ': ' + getSlideTitle(activeSlideIndex) + '? Save the revised presentation to keep a new copy.')) return;
+    setDeck(prev => prev.editorial ? deleteEditorialSlide(prev, activeSlideIndex) : {
+      ...prev, styles: prev.styles.filter((_, i) => i !== activeSlideIndex - 2)
+    });
+    setActiveSlideIndex(i => Math.max(0, Math.min(i, totalSlides - 2)));
+    setViewMode('slide');
+    setSaveNotice(null);
   };
 
   // Adjust slides when user changes slideCount directly (15 to 20)
@@ -678,7 +683,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
     try {
       await presentationLibraryService.saveAiGeneratedDeckToLibrary(deck);
       setSaveNotice(
-        `Successfully saved "${deck.metadata.buyerName} ${deck.metadata.season} Proposal" into your Presentation Library!`
+        `Saved ${totalSlides}-slide "${deck.metadata.buyerName} ${deck.metadata.season} Proposal" as a new copy in your Presentation Library!`
       );
       setTimeout(() => setSaveNotice(null), 6000);
     } catch (err: any) {
@@ -1180,16 +1185,18 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                 <Plus className="h-3 w-3" />
                 <span>Style</span>
               </button>
-              {deck.styles.length > 7 && (
-                <button
-                  type="button"
-                  onClick={handleRemoveStyleSlide}
-                  className="px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-700 text-[11px] font-bold border border-slate-200"
-                  title="Remove last style slide"
-                >
-                  -
-                </button>
-              )}
+              <button type="button" onClick={handleDeleteSlide}
+                disabled={!canDeleteSlide || isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx}
+                className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-40"
+                title="Delete selected slide">
+                <Trash2 className="h-3.5 w-3.5" /> Delete Slide
+              </button>
+              <button type="button" onClick={handleSaveToLibrary} disabled={isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null}
+                className="flex items-center gap-1 rounded-lg bg-[#163b30] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#224d3e] disabled:opacity-40"
+                title="Save revised presentation as a new library copy">
+                {isSavingToLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {isSavingToLibrary ? 'Saving…' : 'Save Presentation'}
+              </button>
 
               <button
                 type="button"

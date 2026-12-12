@@ -46,6 +46,7 @@ interface ArinaPublicWebsiteProps {
   currentUser: VaultUserAccount | null;
   onEnterPortal: () => void;
   onEnterAdminAlbums?: () => void;
+  onManageWebsitePresentations?: () => void;
   onQuickDemoPortal: () => void;
 }
 
@@ -68,6 +69,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   currentUser,
   onEnterPortal,
   onEnterAdminAlbums,
+  onManageWebsitePresentations,
   onQuickDemoPortal,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -346,7 +348,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               </div>
 
               <div className="lg:col-span-5 lg:pb-2">
-                <HomepagePresentationShowcase />
+                <HomepagePresentationShowcase onManage={currentUser?.role === 'Administrator' ? onManageWebsitePresentations : undefined} />
                 <p className="max-w-md text-[15px] leading-relaxed text-[#52615a]">
                   Arina Global Sourcing Co. supports apparel brands with product development,
                   garment sourcing, merchandising, costing, and production follow-up—keeping product

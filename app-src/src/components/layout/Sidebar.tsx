@@ -109,6 +109,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
 
+          <button type="button" onClick={() => handleItemClick('website-presentations')}
+            className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left font-bold transition-colors ${activeModule === 'website-presentations' ? 'border-teal-400 bg-teal-500/20 text-teal-100' : 'border-teal-500/30 bg-teal-950/30 text-teal-200 hover:bg-teal-900/50'}`}>
+            <Presentation className="h-4 w-4 shrink-0" />
+            <span>Website Presentations</span>
+          </button>
+
           {/* TOP-LEVEL ADMIN PRODUCT ALBUM SHORTCUT (Always visible without scrolling) */}
           <button
             onClick={() => handleItemClick('product-albums')}

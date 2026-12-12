@@ -32,6 +32,7 @@ export type NavigationModule =
   | 'inspection-report'
   | 'shipping-documents'
   | 'reports'
+  | 'website-presentations'
   | 'product-albums'
   | 'settings'
   | 'key-input';

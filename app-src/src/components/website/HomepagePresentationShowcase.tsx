@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Images, Pause, Play } from 'lucide-react';
 import { HOMEPAGE_PRESENTATION_ID, type ProductAlbumSlot } from '../../services/productAlbumService';
 
-export function HomepagePresentationShowcase() {
+export function HomepagePresentationShowcase({ onManage }: { onManage?: () => void }) {
+  const [loaded, setLoaded] = useState(false);
   const [slides, setSlides] = useState<ProductAlbumSlot[]>([]);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -21,7 +22,8 @@ export function HomepagePresentationShowcase() {
           (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(slot.imageUrl) ||
            /^\/assets\/[a-z0-9_./-]+$/i.test(slot.imageUrl)))
           .sort((a,b) => a.slotNumber.localeCompare(b.slotNumber)).slice(0,20));
-      }).catch(() => { /* Keep the homepage's existing introduction visible. */ });
+      }).catch(() => { /* Keep the homepage's existing introduction visible. */ })
+      .finally(() => { if (!controller.signal.aborted) setLoaded(true); });
     return () => controller.abort();
   }, []);
   const available = slides.filter(slide => !failed.includes(slide.slotNumber));
@@ -32,7 +34,14 @@ export function HomepagePresentationShowcase() {
     const timer = window.setInterval(() => setIndex(i => (i + 1) % count), 5000);
     return () => window.clearInterval(timer);
   }, [paused, hovered, count]);
-  if (!current) return null;
+  if (!current) return loaded && onManage ? (
+    <div className="mb-4 flex min-h-[160px] flex-col items-center justify-center gap-2 rounded-[20px] border border-dashed border-[#aebbb1] bg-white/60 p-5 text-center">
+      <Images className="h-7 w-7 text-[#668046]" />
+      <p className="text-sm font-bold text-[#163b30]">Website presentations</p>
+      <p className="text-xs text-[#52615a]">No slides published yet.</p>
+      <button type="button" onClick={onManage} className="rounded-full bg-[#163b30] px-4 py-2 text-xs font-bold text-white">Upload PDF / PPTX</button>
+    </div>
+  ) : null;
   const go = (delta: number) => setIndex(i => (i + delta + count) % count);
   return (
     <section aria-label="Selected product presentations" aria-roledescription="carousel"
@@ -40,7 +49,10 @@ export function HomepagePresentationShowcase() {
       className="mb-4 overflow-hidden rounded-[20px] border border-[#d0d8ce] bg-white shadow-sm">
       <div className="flex items-center justify-between gap-2 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-[#163b30]">
         <span className="inline-flex items-center gap-1.5"><Images className="h-4 w-4" /> Selected collections</span>
-        <span>{String(index % count + 1).padStart(2,'0')} / {String(count).padStart(2,'0')}</span>
+        <div className="flex items-center gap-2">
+          <span>{String(index % count + 1).padStart(2,'0')} / {String(count).padStart(2,'0')}</span>
+          {onManage && <button type="button" onClick={onManage} className="rounded-full border border-[#d0d8ce] px-2 py-1 text-[10px] normal-case tracking-normal">Manage</button>}
+        </div>
       </div>
       <div className="aspect-[4/3] w-full bg-[#f5f6ef]">
         <img key={current.slotNumber} src={current.imageUrl!} alt={current.title}

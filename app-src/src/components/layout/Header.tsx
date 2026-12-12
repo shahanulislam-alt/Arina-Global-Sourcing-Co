@@ -70,6 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'quotation-generator': return 'FOB Price offering';
       case 'documents': return 'Documents Repository';
       case 'reports': return 'Merchandising Analytics & KPIs';
+      case 'website-presentations': return 'Website Presentation Manager';
       case 'product-albums': return 'Admin Product Album Manager (01–20)';
       case 'settings': return 'Company & Factory Settings';
       case 'key-input': return 'Key Input & API Credentials Vault';

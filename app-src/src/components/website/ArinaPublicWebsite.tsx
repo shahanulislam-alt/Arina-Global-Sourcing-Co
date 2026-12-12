@@ -41,7 +41,6 @@ import { ProductAlbumModal } from './ProductAlbumModal';
 import { PUBLIC_OFFICES, MERCHANDISING_EMAIL } from '../../data/publicCompanyContacts';
 import { PublicSocialLinks } from './PublicSocialLinks';
 import { HomepagePresentationShowcase } from './HomepagePresentationShowcase';
-import { CompanyProfileModal } from './CompanyProfileModal';
 
 interface ArinaPublicWebsiteProps {
   company: CompanyProfile;
@@ -101,7 +100,6 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   }, []);
   const [selectedCategory, setSelectedCategory] = useState<ProductCategorySpec | null>(null);
   const [albumCategory, setAlbumCategory] = useState<ProductCategorySpec | null>(null);
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [activePortalTab, setActivePortalTab] = useState<string>(PORTAL_FEATURE_PREVIEWS[0].id);
 
   // Sourcing Brief Form & Submitted History State
@@ -250,14 +248,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
           {/* Header Actions */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsProfileModalOpen(true)}
-              className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]"
-            >
+            <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]">
               <Download className="h-3.5 w-3.5" />
               <span>Company Profile</span>
-            </button>
+            </a>
 
             {currentUser && onEnterAdminAlbums && (
               <button
@@ -314,17 +308,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 </button>
               ))}
               <div className="mt-2 flex flex-wrap gap-2 border-t border-[#dce3db] pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setIsProfileModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30]"
-                >
+                <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30]">
                   <Download className="h-3.5 w-3.5" />
                   <span>Company Profile</span>
-                </button>
+                </a>
               </div>
             </div>
           </div>
@@ -361,14 +348,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   >
                     Explore product categories
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsProfileModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#d0d8ce] bg-white/80 px-4 py-3 text-xs font-bold text-[#163b30] transition-colors hover:bg-white"
-                  >
+                  <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-1.5 rounded-full border border-[#d0d8ce] bg-white/80 px-4 py-3 text-xs font-bold text-[#163b30] transition-colors hover:bg-white">
                     <Download className="h-3.5 w-3.5 text-[#668046]" />
                     <span>Capabilities PDF</span>
-                  </button>
+                  </a>
                 </div>
                 <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6a776f]">
                   Jersey, knitwear, woven apparel, outerwear, tailoring, gymwear, denim and lifestyle essentials.
@@ -583,14 +566,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 and development priorities visible from concept to delivery.
               </p>
               <div className="pt-3 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsProfileModalOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#163b30] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#224d3e]"
-                >
+                <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-2 rounded-full bg-[#163b30] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#224d3e]">
                   <Download className="h-3.5 w-3.5" />
                   <span>Download Company Profile</span>
-                </button>
+                </a>
                 <button
                   type="button"
                   onClick={() => scrollToSection('contact')}
@@ -1316,13 +1295,9 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
             >
               Sustainability
             </button>
-            <button
-              type="button"
-              onClick={() => setIsProfileModalOpen(true)}
-              className="hover:text-[#c7ed45]"
-            >
+            <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="hover:text-[#c7ed45]">
               Company Profile
-            </button>
+            </a>
             <a href="/garmentflow-ai.html" className="hover:text-[#c7ed45]">GarmentFlow AI operations</a>
             <button
               type="button"
@@ -1349,13 +1324,6 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         onRequestQuote={handlePrefillQuote}
       />
 
-      {/* Downloadable Company Profile Modal */}
-      <CompanyProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        company={company}
-        onOpenPortal={onEnterPortal}
-      />
     </div>
   );
 };

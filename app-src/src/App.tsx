@@ -42,6 +42,7 @@ import { ConsumptionReportView } from './components/modules/ConsumptionReportVie
 import { ReportsAnalytics } from './components/modules/ReportsAnalytics';
 import { CompanySettings } from './components/modules/CompanySettings';
 import { KeyInputManager } from './components/modules/KeyInputManager';
+import { UserAccessManager } from './components/modules/UserAccessManager';
 import { AdminProductAlbumManager } from './components/modules/AdminProductAlbumManager';
 
 import { storageService } from './services/storageService';
@@ -53,6 +54,7 @@ import { ArinaPublicWebsite } from './components/website/ArinaPublicWebsite';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<VaultUserAccount | null>(null);
+  const [profileConflict, setProfileConflict] = useState(false);
   const [runtime, setRuntime] = useState<'checking' | 'worker' | 'local' | 'unavailable'>('checking');
   useEffect(() => {
     let active = true;
@@ -65,7 +67,12 @@ export default function App() {
           setRuntime('worker');
           const session = await fetch('/api/auth/session', { cache: 'no-store', redirect: 'manual' });
           const data = await session.json().catch(() => null);
-          if (active && session.ok && typeof data?.email === 'string' && data.role === 'Administrator') {
+          if (active && session.ok && typeof data?.email === 'string' && ['Administrator','Merchandiser'].includes(data.role)) {
+            const owner = localStorage.getItem('ags-workspace-owner');
+            const nextOwner = data.role === 'Administrator' ? 'admin' : 'member:' + data.email.toLowerCase();
+            const hasOldData = Object.keys(localStorage).some(k => k.startsWith('arina_'));
+            if ((owner && owner !== nextOwner) || (!owner && data.role !== 'Administrator' && hasOldData)) { setProfileConflict(true); return; }
+            localStorage.setItem('ags-workspace-owner', nextOwner);
             setCurrentUser({ id: 'access-' + data.email, email: data.email, fullName: data.email, role: data.role,
               passwordHash: '', createdAt: '', lastLoginAt: new Date().toISOString() });
           }
@@ -140,7 +147,10 @@ export default function App() {
     }
   };
 
+  const isAdmin = runtime === 'local' || currentUser?.role === 'Administrator';
+  const adminModules = ['user-access','website-presentations','product-albums','settings','key-input'];
   const renderModuleContent = () => {
+    if (!isAdmin && adminModules.includes(activeModule)) return <p>Administrator permission required.</p>;
     switch (activeModule) {
       // 1. Buyer management
       case 'buyers':
@@ -166,7 +176,7 @@ export default function App() {
             draftOwner={currentUser?.email}
             onNavigateToCosting={() => setActiveModule('fob-costing')}
             onNavigateToLibrary={() => setActiveModule('presentation-library')}
-            onOpenApiVault={() => setIsApiVaultOpen(true)}
+            onOpenApiVault={isAdmin ? () => setIsApiVaultOpen(true) : undefined}
           />
         );
 
@@ -262,6 +272,7 @@ export default function App() {
         return <ConsumptionReportView />;
       case 'reports':
         return <ReportsAnalytics />;
+      case 'user-access': return <UserAccessManager />;
       case 'website-presentations':
         return <AdminProductAlbumManager key="website-presentations" homepageOnly adminEmail={currentUser?.email || ''} />;
       case 'product-albums':
@@ -319,11 +330,11 @@ export default function App() {
           navigateView('portal');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onEnterAdminAlbums={() => {
+        onEnterAdminAlbums={isAdmin ? () => {
           setActiveModule('product-albums');
           navigateView('portal');
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        } : undefined}
         onQuickDemoPortal={handleQuickDemoPortal}
       />
     );
@@ -335,8 +346,8 @@ export default function App() {
       <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-6">
         <div className="max-w-md space-y-4 text-center">
           <h1 className="text-2xl font-bold">Arina Global Sourcing Co.</h1>
-          <p>{runtime === 'checking' ? 'Checking secure session…' : runtime === 'unavailable' ? 'Secure portal is unavailable. Contact your administrator.' : 'Administrator sign-in is required.'}</p>
-          {runtime === 'worker' && <a className="block rounded-lg bg-teal-600 p-3 font-semibold" href="/api/auth/login">Sign in securely</a>}
+          <p>{profileConflict ? 'This browser profile contains another account’s workspace. Open a separate browser profile before signing in.' : runtime === 'checking' ? 'Checking secure session…' : runtime === 'unavailable' ? 'Secure portal is unavailable. Contact your administrator.' : 'Approved user sign-in is required.'}</p>
+          {runtime === 'worker' && !profileConflict && <a className="block rounded-lg bg-teal-600 p-3 font-semibold" href="/api/auth/login">Sign in securely</a>}
           <button className="underline" onClick={handleBackToWebsite}>Back to website</button>
         </div>
       </div>
@@ -358,6 +369,7 @@ export default function App() {
     <div key={keyReset} className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 text-slate-900 font-sans antialiased">
       {/* Collapsible Sidebar */}
       <Sidebar
+        isAdmin={isAdmin}
         activeModule={activeModule}
         onSelectModule={setActiveModule}
         isOpenMobile={isMobileMenuOpen}

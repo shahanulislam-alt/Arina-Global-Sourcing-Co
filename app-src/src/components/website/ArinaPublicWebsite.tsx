@@ -325,7 +325,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
             <div className="mb-9 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-7">
                 <p className="mb-3.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#668046]">
-                  Apparel buying house in Bangladesh · {company.bgmeaMemberId}
+                  Apparel buying house · Bangladesh &amp; Ireland
                 </p>
                 <h1 className="font-serif text-[clamp(42px,6vw,78px)] font-normal leading-[0.99] tracking-[-0.03em] text-[#17231f]">
                   Apparel sourcing from first brief to{' '}
@@ -544,12 +544,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               </span>
               <div className="mt-6 space-y-2 text-xs text-[#58675f]">
                 {PUBLIC_OFFICES.map(office => <address key={office.city} className="flex items-start gap-2 not-italic"><Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#163b30]" /><span><strong className="block text-[#163b30]">{office.name}</strong>{office.address}</span></address>)}
-                <p className="flex items-center gap-2">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#163b30]" />
-                  <span>
-                    {company.bgmeaMemberId} · {company.bkmeaMemberId}
-                  </span>
-                </p>
+
               </div>
             </div>
 

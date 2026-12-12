@@ -308,8 +308,8 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         {/* HERO SECTION */}
         <section id="home" className="pt-10 pb-14 sm:pt-14 sm:pb-16">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
-            <div className="grid grid-cols-1 items-end gap-8 lg:grid-cols-12 mb-9">
-              <div className="lg:col-span-7">
+            <div className="mb-9 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+              <div className="min-w-0 lg:col-span-7">
                 <p className="mb-3.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#668046]">
                   Apparel buying house in Bangladesh · {company.bgmeaMemberId}
                 </p>
@@ -347,7 +347,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 </p>
               </div>
 
-              <div className="lg:col-span-5 lg:pb-2">
+              <div className="min-w-0 lg:col-span-5 lg:pb-2">
                 <HomepagePresentationShowcase onManage={currentUser?.role === 'Administrator' ? onManageWebsitePresentations : undefined} />
                 <p className="max-w-md text-[15px] leading-relaxed text-[#52615a]">
                   Arina Global Sourcing Co. supports apparel brands with product development,

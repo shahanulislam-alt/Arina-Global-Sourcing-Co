@@ -58,7 +58,7 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
   <div class="sheet">
     <h1>${company.companyName}</h1>
     <div class="meta">Apparel Buying House &amp; Sourcing Partner · Bangladesh</div>
-    <p class="meta">Ireland Office: ${PUBLIC_OFFICES[0].address}<br/>Bangladesh Office: ${PUBLIC_OFFICES[1].address}<br/>Factory Complex: ${company.factoryAddress}<br/>Email: ${PUBLIC_OFFICES[1].email} · Phone: ${PUBLIC_OFFICES[1].phone}<br/>Ireland: ${PUBLIC_OFFICES[0].email} · ${PUBLIC_OFFICES[0].phone}<br/>Trade License: ${company.tradeLicense} · BGMEA: ${company.bgmeaMemberId} · BKMEA: ${company.bkmeaMemberId}</p>
+    <p class="meta">Ireland Office: ${PUBLIC_OFFICES[0].address}<br/>Bangladesh Office: ${PUBLIC_OFFICES[1].address}<br/>Factory Complex: ${company.factoryAddress}<br/>Email: ${PUBLIC_OFFICES[1].email} · Phone: ${PUBLIC_OFFICES[1].phone}<br/>Ireland: ${PUBLIC_OFFICES[0].email} · ${PUBLIC_OFFICES[0].phone}<br/>Trade License: ${company.tradeLicense}</p>
     <h2>Core Capabilities</h2>
     <ul>
       ${SERVICE_OFFERINGS.map((s) => `<li><strong>${s.num}. ${s.title}:</strong> ${s.description}</li>`).join('')}
@@ -215,9 +215,7 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({
               <div className="text-xs text-[#52615a] sm:text-right space-y-0.5">
                 <p className="font-semibold text-[#17231f]">{PUBLIC_OFFICES[1].email}</p>
                 <p>{PUBLIC_OFFICES[1].phone}</p><p>{PUBLIC_OFFICES[0].email} · {PUBLIC_OFFICES[0].phone}</p>
-                <p className="font-mono text-[11px] text-[#65736c]">
-                  {company.bgmeaMemberId} · {company.bkmeaMemberId}
-                </p>
+
               </div>
             </div>
 

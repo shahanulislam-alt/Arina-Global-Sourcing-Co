@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   editorialDeckService,
   buildEditorialSlideList,
+  deleteEditorialSlide,
 } from '../src/services/editorialDeckService.ts';
 
 test('editorialDeckService generates 20-slide dual-division UK/EU deck matching sample structure', () => {
@@ -168,4 +169,26 @@ test('parseWebLlmEditorialResponse preserves 20-slide deck even when pasted JSON
 
   assert.equal(buildEditorialSlideList(imported).length, 20);
   assert.equal(imported.styles[0].commercialName, 'Nordstrom Web-Sync Linen Camp Shirt');
+});
+
+test('delete exactly the selected editorial slide, renumber and retain remaining styles', () => {
+  const original = editorialDeckService.synthesizeEditorialDeck({
+    buyerName:'Zara',season:'SS28',targetMarket:'UK & EU',productCategory:'Full Collection',
+    department:'Menswear + Ladieswear',priceTier:'Mid-Market / Elevated',targetSlideCount:20
+  });
+  const initial = buildEditorialSlideList(original);
+  const withoutResearch = deleteEditorialSlide(original, 19);
+  assert.equal(buildEditorialSlideList(withoutResearch).length,19);
+  assert.ok(!buildEditorialSlideList(withoutResearch).some(s=>s.kind==='research-sources'));
+  const stylePosition = buildEditorialSlideList(withoutResearch).findIndex(s=>s.kind==='style');
+  const styleIndex = buildEditorialSlideList(withoutResearch)[stylePosition].styleIndex;
+  const revised = deleteEditorialSlide(withoutResearch,stylePosition);
+  const slides = buildEditorialSlideList(revised);
+  assert.equal(slides.length,18);
+  assert.deepEqual(revised.styles,original.styles.filter((_,i)=>i!==styleIndex));
+  assert.deepEqual(slides.map(s=>s.slideNumber),Array.from({length:18},(_,i)=>i+1));
+  assert.equal(initial.length,20);
+  let remaining = revised;
+  while(buildEditorialSlideList(remaining).length>1) remaining=deleteEditorialSlide(remaining,0);
+  assert.equal(deleteEditorialSlide(remaining,0),remaining);
 });

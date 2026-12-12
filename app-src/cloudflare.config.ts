@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 export default defineConfig({
   accountId: '29efb36ac147c63263a884c7da9ab832',
@@ -8,6 +8,7 @@ export default defineConfig({
     compatibilityDate: '2026-12-04',
     compatibilityFlags: ['nodejs_compat', 'fetch_redirect_error'],
     workersDev: true,
+    triggers: [triggers.scheduled({ schedule: '0 3 * * 2,5' })],
     observability: {
       enabled: true,
       headSamplingRate: 1,

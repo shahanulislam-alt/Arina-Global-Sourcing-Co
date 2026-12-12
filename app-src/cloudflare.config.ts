@@ -6,7 +6,7 @@ export default defineConfig({
     name: 'arina-global-sourcing',
     entrypoint: './worker/index.ts',
     compatibilityDate: '2026-12-04',
-    compatibilityFlags: ['nodejs_compat'],
+    compatibilityFlags: ['nodejs_compat', 'fetch_redirect_error'],
     workersDev: true,
     observability: {
       enabled: true,

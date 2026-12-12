@@ -465,6 +465,11 @@ export const AdminProductAlbumManager: React.FC<AdminProductAlbumManagerProps> =
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {homepageOnly && <button type="button" disabled={!publishedCount} onClick={() => {
+            if (window.confirm('Clear all homepage slides from this draft? Click Save & Publish to remove them from the website.')) {
+              updateCategorySlots(HOMEPAGE_PRESENTATION_CATEGORY.id, () => buildDefaultAlbumSlots(HOMEPAGE_PRESENTATION_CATEGORY));
+            }
+          }} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 disabled:opacity-40">Clear All Slides</button>}
           {homepageOnly && <button type="button" disabled={isImporting || isSaving || !serverReady} onClick={() => presentationInput.current?.click()} className="inline-flex items-center gap-2 rounded-lg bg-[#163b30] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"><FolderUp className="h-4 w-4" />{isImporting ? "Converting slides..." : "Upload PDF / PPTX"}</button>}
           <button
             type="button"

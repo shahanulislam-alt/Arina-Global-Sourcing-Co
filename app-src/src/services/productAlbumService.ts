@@ -7,6 +7,15 @@ export interface ProductAlbumSlot {
   isCustomUpload?: boolean;
 }
 
+export const HOMEPAGE_PRESENTATION_ID = 'homepage-presentations';
+export const HOMEPAGE_PRESENTATION_CATEGORY: ProductCategorySpec = {
+  id: HOMEPAGE_PRESENTATION_ID, index: 'Home', eyebrow: 'Website homepage',
+  title: 'Homepage presentations', summary: 'Only explicitly published slides appear on the homepage.',
+  photoSrc: '', photoAlt: '', photoLabel: '', departmentScope: 'All departments',
+  typicalFabrications: [], sampleLeadTime: '', bulkLeadTime: '', keyConstructions: [],
+  certifications: [], swatches: [], relatedSlideIds: [],
+};
+
 export const ALBUM_SLOT_NUMBERS = Array.from({ length: 20 }, (_, i) =>
   String(i + 1).padStart(2, '0')
 );
@@ -15,6 +24,9 @@ const ALBUM_STORAGE_KEY = 'arina_website_product_albums_v2';
 
 export function buildDefaultAlbumSlots(category: ProductCategorySpec): ProductAlbumSlot[] {
   return ALBUM_SLOT_NUMBERS.map((num, idx) => {
+    if (category.id === HOMEPAGE_PRESENTATION_ID) {
+      return { slotNumber: num, title: 'Homepage presentation ' + num, imageUrl: null };
+    }
     if (category.id === 'jersey' && num === '01') {
       return {
         slotNumber: num,

@@ -206,3 +206,25 @@ test('login failure is actionable but never bypasses signature checks', async ()
   assert.match(body,/Secure sign-in could not be completed/);
   assert.equal((await worker.fetch(new Request('https://example.workers.dev/api/workspace-state'),env)).status,403);
 });
+
+test('homepage showcase is explicitly published, ordered and removable; only admin may write', async () => {
+  const env = createMockEnv();
+  const base = 'https://example.workers.dev/api/product-albums';
+  const url = base + '/homepage-presentations';
+  const initial = await (await worker.fetch(new Request(base), env)).json();
+  assert.equal(initial.albums['homepage-presentations'], undefined);
+  const slots = [
+    {slotNumber:'03',title:'Third',imageUrl:'/assets/website/third.jpg'},
+    {slotNumber:'01',title:'First',imageUrl:'/assets/website/first.jpg'}
+  ];
+  const body = JSON.stringify({slots});
+  assert.equal((await worker.fetch(new Request(url,{method:'PUT',headers:{'Content-Type':'application/json'},body}),env)).status,403);
+  const headers = {'Content-Type':'application/json',...await adminHeaders()};
+  assert.equal((await worker.fetch(new Request(url,{method:'PUT',headers,body}),env)).status,200);
+  const publicData = await (await worker.fetch(new Request(base),env)).json();
+  const published = publicData.albums['homepage-presentations'].filter(slot=>slot.imageUrl);
+  assert.deepEqual(published.map(slot=>slot.title),['First','Third']);
+  assert.equal((await worker.fetch(new Request(url,{method:'PUT',headers,body:JSON.stringify({slots:[]})}),env)).status,200);
+  const cleared = await (await worker.fetch(new Request(base),env)).json();
+  assert.equal(cleared.albums['homepage-presentations'].filter(slot=>slot.imageUrl).length,0);
+});

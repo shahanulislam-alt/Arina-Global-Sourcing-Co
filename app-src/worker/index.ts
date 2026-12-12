@@ -511,7 +511,7 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     if (!adminEmail) return jsonResponse({error:'Administrator permission required.'},403);
     const body = await request.json().catch(() => null) as { market?: unknown; audience?: unknown; channel?: unknown; brief?: unknown } | null;
     const markets = ['UK','USA','EU','Ireland','Japan','South Korea'];
-    const channels = ['LinkedIn post','Buyer introduction email','SEO article outline','Collection launch'];
+    const channels = ['LinkedIn post','Facebook post','Instagram caption','YouTube short script','TikTok short script','Buyer introduction email','SEO article outline','Collection launch'];
     const audiences = ['Fashion brand','Retail buying team','Importer / wholesaler','Private label business'];
     if (!body || !markets.includes(String(body.market)) || !channels.includes(String(body.channel)) || !audiences.includes(String(body.audience)) ||
         typeof body.brief !== 'string' || body.brief.length > 1200)

@@ -74,6 +74,21 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   onQuickDemoPortal,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const profileDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [profilePreviewOpen, setProfilePreviewOpen] = useState(false);
+  const openCompanyProfile = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    // Keep normal new-tab behavior for modified clicks and unsupported browsers.
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const dialog = profileDialogRef.current;
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+    try {
+      if (!dialog.open) dialog.showModal();
+      event.preventDefault();
+      setProfilePreviewOpen(true);
+    } catch {
+      // The link still opens the public PDF in a separate tab.
+    }
+  };
 
   // Market Carousel State
   const [marketIdx, setMarketIdx] = useState(0);
@@ -248,7 +263,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
           {/* Header Actions */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]">
+            <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" onClick={openCompanyProfile} className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white/70 px-3.5 py-2 text-[11px] font-bold text-[#163b30] transition-colors hover:bg-[#e8ede3]">
               <Download className="h-3.5 w-3.5" />
               <span>Company Profile</span>
             </a>
@@ -308,7 +323,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 </button>
               ))}
               <div className="mt-2 flex flex-wrap gap-2 border-t border-[#dce3db] pt-3">
-                <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30]">
+                <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" onClick={openCompanyProfile} className="inline-flex items-center gap-1.5 rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30]">
                   <Download className="h-3.5 w-3.5" />
                   <span>Company Profile</span>
                 </a>
@@ -348,7 +363,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   >
                     Explore product categories
                   </button>
-                  <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-1.5 rounded-full border border-[#d0d8ce] bg-white/80 px-4 py-3 text-xs font-bold text-[#163b30] transition-colors hover:bg-white">
+                  <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" onClick={openCompanyProfile} className="inline-flex items-center gap-1.5 rounded-full border border-[#d0d8ce] bg-white/80 px-4 py-3 text-xs font-bold text-[#163b30] transition-colors hover:bg-white">
                     <Download className="h-3.5 w-3.5 text-[#668046]" />
                     <span>Capabilities PDF</span>
                   </a>
@@ -566,9 +581,9 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 and development priorities visible from concept to delivery.
               </p>
               <div className="pt-3 flex flex-wrap gap-3">
-                <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-2 rounded-full bg-[#163b30] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#224d3e]">
+                <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" onClick={openCompanyProfile} className="inline-flex items-center gap-2 rounded-full bg-[#163b30] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#224d3e]">
                   <Download className="h-3.5 w-3.5" />
-                  <span>Download Company Profile</span>
+                  <span>View &amp; Download Company Profile</span>
                 </a>
                 <button
                   type="button"
@@ -1295,7 +1310,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
             >
               Sustainability
             </button>
-            <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="hover:text-[#c7ed45]">
+            <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" onClick={openCompanyProfile} className="hover:text-[#c7ed45]">
               Company Profile
             </a>
             <a href="/garmentflow-ai.html" className="hover:text-[#c7ed45]">GarmentFlow AI operations</a>
@@ -1309,6 +1324,23 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
           </nav>
         </div>
       </footer>
+
+      {/* Preview the exact approved static PDF, with an independent download action. */}
+      <dialog ref={profileDialogRef} aria-labelledby="company-profile-preview-title"
+        onClose={() => setProfilePreviewOpen(false)}
+        className="m-auto w-[95vw] max-w-5xl max-h-[94dvh] overflow-auto rounded-2xl border border-[#d0d8ce] bg-[#f6f7f1] p-0 text-[#163b30] shadow-2xl backdrop:bg-[#102820]/70">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#d0d8ce] px-4 py-4 sm:px-6">
+          <div><h2 id="company-profile-preview-title" className="font-serif text-xl sm:text-2xl">Arina Global Sourcing Co.</h2>
+            <p className="text-xs text-[#52615a]">Official company profile · PDF · 6 pages</p></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a href="/company-profile.pdf" download="Arina_Global_Sourcing_Company_Profile.pdf" className="inline-flex items-center gap-2 rounded-full bg-[#163b30] px-4 py-2 text-xs font-bold text-white hover:bg-[#224d3e]"><Download className="h-4 w-4" /> Download PDF</a>
+            <a href="/company-profile.pdf" target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#aebbb1] px-4 py-2 text-xs font-bold">Open in new tab</a>
+            <button type="button" aria-label="Close company profile" onClick={() => profileDialogRef.current?.close()} className="rounded-full border border-[#aebbb1] p-2 hover:bg-[#e8ede3]"><X className="h-4 w-4" /></button>
+          </div>
+        </div>
+        {profilePreviewOpen && <iframe src="/company-profile.pdf" title="Arina Global Sourcing Co. official six-page company profile" className="block h-[70dvh] w-full border-0 bg-white" />}
+        <p className="px-4 py-3 text-xs text-[#52615a] sm:px-6">If your browser cannot display embedded PDFs, use Open in new tab or Download PDF above. No sign-in is required.</p>
+      </dialog>
 
       {/* Product Category & Lookbook Detail Modal */}
       <ProductCategoryModal

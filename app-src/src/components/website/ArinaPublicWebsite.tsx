@@ -86,6 +86,19 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   });
 
   // Modals & Interactive Showcase State
+  const [publishedCovers, setPublishedCovers] = useState<Record<string,string>>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/product-albums', {signal:controller.signal, cache:'no-store'}).then(r=>r.ok?r.json():null).then(data=>{
+      const next: Record<string,string> = {};
+      for (const id of ['denim','lifestyle-essentials']) {
+        const slot = data?.albums?.[id]?.find((s: {slotNumber:string;imageUrl?:string})=>s.slotNumber==='01');
+        if (typeof slot?.imageUrl === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(slot.imageUrl)) next[id]=slot.imageUrl;
+      }
+      if(!controller.signal.aborted)setPublishedCovers(next);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  }, []);
   const [selectedCategory, setSelectedCategory] = useState<ProductCategorySpec | null>(null);
   const [albumCategory, setAlbumCategory] = useState<ProductCategorySpec | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -358,7 +371,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   </button>
                 </div>
                 <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6a776f]">
-                  Jersey, knitwear, woven apparel, outerwear, tailoring, and gymwear support.
+                  Jersey, knitwear, woven apparel, outerwear, tailoring, gymwear, denim and lifestyle essentials.
                 </p>
               </div>
 
@@ -603,7 +616,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 </h2>
                 <p className="mt-3 text-[15px] text-[#c5d1c9]">
                   Explore apparel sourcing and product development across jersey, knitwear, light
-                  woven styles, outerwear, tailored clothing, and gymwear. Select any category to
+                  woven styles, outerwear, tailoring, gymwear, denim, caps, towels, bedsheets and handicrafts. Select any category to
                   inspect specs, swatches, and sample lookbooks.
                 </p>
               </div>
@@ -617,8 +630,10 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {PRODUCT_CATEGORIES.map((category) => (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {PRODUCT_CATEGORIES.map((entry) => {
+                const category = publishedCovers[entry.id] ? {...entry,photoSrc:publishedCovers[entry.id]} : entry;
+                return (
                 <article
                   key={category.id}
                   className="group flex flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#224a3c] transition-all hover:border-[#c7ed45]/45"
@@ -626,7 +641,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedCategory(category)}
-                    className="relative aspect-[1.14/1] w-full overflow-hidden bg-[#d4ded2] text-left"
+                    className="relative aspect-[1.4/1] w-full overflow-hidden bg-[#d4ded2] text-left"
                   >
                     <img
                       loading="lazy"
@@ -678,11 +693,11 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                     </div>
                   </div>
                 </article>
-              ))}
+              );})}
             </div>
 
             <p className="mt-4 text-[10px] text-[#c9d4cc]">
-              Illustrative editorial concept photography and Bangladesh factory development ranges.
+              Illustrative editorial concept imagery. Product specifications, supplier availability and lead times are confirmed per enquiry.
             </p>
           </div>
         </section>

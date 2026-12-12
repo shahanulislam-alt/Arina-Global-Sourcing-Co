@@ -1,3 +1,4 @@
+import { readWorkspaceModule, workspaceTitle } from './data/workspaceOperations';
 import React, { useEffect, useState } from 'react';
 import { NavigationModule } from './types';
 import { Sidebar } from './components/layout/Sidebar';
@@ -95,6 +96,12 @@ export default function App() {
     return params.get('portal') === '1' || window.location.hash === '#portal' ? 'portal' : 'website';
   };
   const [viewMode, setViewMode] = useState<'website' | 'portal'>(readViewMode);
+  const [activeModule, setActiveModuleState] = useState<NavigationModule>(() => readWorkspaceModule(new URLSearchParams(window.location.search).get('module')));
+  const portalUrl = (mod: NavigationModule) => '/?portal=1&module=' + encodeURIComponent(mod);
+  const setActiveModule = (mod: NavigationModule) => {
+    setActiveModuleState(mod);
+    if (readViewMode() === 'portal' && window.location.search !== '?portal=1&module=' + encodeURIComponent(mod)) window.history.pushState(null, '', portalUrl(mod));
+  };
   useEffect(() => {
     let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (viewMode === 'portal') {
@@ -103,12 +110,12 @@ export default function App() {
     } else if (meta) meta.remove();
   }, [viewMode]);
   useEffect(() => {
-    const onPopState = () => setViewMode(readViewMode());
+    const onPopState = () => { setViewMode(readViewMode()); setActiveModuleState(readWorkspaceModule(new URLSearchParams(window.location.search).get('module'))); };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
-  const navigateView = (mode: 'website' | 'portal') => {
-    const target = mode === 'portal' ? '/?portal=1' : '/';
+  const navigateView = (mode: 'website' | 'portal', module: NavigationModule = activeModule) => {
+    const target = mode === 'portal' ? portalUrl(module) : '/';
     if (window.location.pathname + window.location.search + window.location.hash !== target) {
       window.history.pushState(null, '', target);
     }
@@ -117,7 +124,12 @@ export default function App() {
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile>(() =>
     storageService.getCompanyProfile()
   );
-  const [activeModule, setActiveModule] = useState<NavigationModule>('overview');
+  useEffect(() => {
+    if(viewMode==='portal') {
+      document.title = workspaceTitle(activeModule) + ' | GarmentFlow AI';
+      if(!new URLSearchParams(window.location.search).has('module')) window.history.replaceState(null,'',portalUrl(activeModule));
+    } else document.title = 'Apparel Buying House Bangladesh & Ireland | Arina Global Sourcing';
+  }, [viewMode, activeModule]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isCadModalOpen, setIsCadModalOpen] = useState<boolean>(false);
   const [isGeminiModalOpen, setIsGeminiModalOpen] = useState<boolean>(false);
@@ -314,7 +326,7 @@ export default function App() {
       setCurrentUser(demoUser);
     }
     setActiveModule('overview');
-    navigateView('portal');
+    navigateView('portal','overview');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -336,12 +348,12 @@ export default function App() {
         }}
         onManageWebsitePresentations={() => {
           setActiveModule('website-presentations');
-          navigateView('portal');
+          navigateView('portal','website-presentations');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onEnterAdminAlbums={isAdmin ? () => {
           setActiveModule('product-albums');
-          navigateView('portal');
+          navigateView('portal','product-albums');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         } : undefined}
         onQuickDemoPortal={handleQuickDemoPortal}

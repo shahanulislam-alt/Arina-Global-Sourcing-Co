@@ -1,3 +1,4 @@
+import { CAMPAIGNS_KEY, CAMPAIGN_SETTINGS_KEY, SOCIAL_PROFILES_KEY, CAMPAIGN_CRON, campaignSpec, campaignTemplate, validateProfiles, LEAD_STAGES, type Campaign, type SocialProfiles } from './marketingCampaigns';
 import { verifyAccessIdentity, type AccessConfig } from './accessAuth';
 import { MEMBERS_KEY, adminEmails, normalizeEmail, validEmail, memberCanUse, memberDataKey, type Member } from './accessPermissions';
 
@@ -56,7 +57,10 @@ interface InquiryRecord {
   targetFob?: string;
   notes: string;
   source: string;
+  marketingConsent?: boolean;
+  consentAt?: string;
   status: string;
+  updatedAt?: string;
 }
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -420,7 +424,7 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
 
   // Only the catalogue, public inquiry submission and health endpoint are public.
   const publicRoute = (path === '/api/product-albums' && method === 'GET') ||
-    (path === '/api/inquiries' && method === 'POST');
+    (path === '/api/inquiries' && method === 'POST') || (path === '/api/marketing/social-profiles' && method === 'GET');
   let adminEmail: string | null = null;
   let memberEmail: string | null = null;
   if (!publicRoute) {
@@ -465,6 +469,40 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
       const next = [...members.filter(m => m.email !== email), { email, active: body.active, approvedAt: new Date().toISOString(), approvedBy: adminEmail }];
       await env.ARINA_KV.put(MEMBERS_KEY, JSON.stringify(next));
       return jsonResponse({ admins: adminEmails(env.ACCESS_ADMIN_EMAILS), members: next });
+    }
+  }
+
+  // Public social links contain only administrator-approved profile URLs.
+  if(path === '/api/marketing/social-profiles'){
+    if(method==='GET')return jsonResponse({profiles:await env.ARINA_KV.get<SocialProfiles>(SOCIAL_PROFILES_KEY,'json')||{}});
+    if(method==='PUT'&&adminEmail){
+      try{
+        const profiles=validateProfiles(await request.json());
+        await env.ARINA_KV.put(SOCIAL_PROFILES_KEY,JSON.stringify(profiles));
+        return jsonResponse({profiles});
+      }catch(e){return jsonResponse({error:e instanceof Error?e.message:'Invalid profile links.'},400);}
+    }
+  }
+  if(path === '/api/marketing/campaigns' && adminEmail){
+    const campaigns=await env.ARINA_KV.get<Campaign[]>(CAMPAIGNS_KEY,'json')||[];
+    const settings=await env.ARINA_KV.get<{enabled:boolean;ai:boolean}>(CAMPAIGN_SETTINGS_KEY,'json')||{enabled:true,ai:true};
+    if(method==='GET')return jsonResponse({campaigns,settings,schedule:'Tuesday & Friday, 09:00 Bangladesh time'});
+    if(method==='PUT'){
+      const body=await request.json().catch(()=>null) as {enabled?:unknown;ai?:unknown}|null;
+      if(typeof body?.enabled!=='boolean'||typeof body?.ai!=='boolean')return jsonResponse({error:'Invalid campaign settings.'},400);
+      await env.ARINA_KV.put(CAMPAIGN_SETTINGS_KEY,JSON.stringify({enabled:body.enabled,ai:body.ai}));
+      return jsonResponse({campaigns,settings:body});
+    }
+    if(method==='PATCH'){
+      const body=await request.json().catch(()=>null) as {id?:unknown;content?:unknown;status?:unknown}|null;
+      const current=campaigns.find(c=>c.id===body?.id);
+      if(!current||typeof body?.content!=='string'||!body.content.trim()||body.content.length>20000||
+        !['Draft','Approved','Published manually'].includes(String(body.status)))return jsonResponse({error:'Invalid campaign update.'},400);
+      if(body.status==='Published manually'&&current.status!=='Approved'&&current.status!=='Published manually')return jsonResponse({error:'Approve the campaign before recording publication.'},400);
+      if(body.status==='Published manually'&&body.content!==current.content)return jsonResponse({error:'Save and approve edits before recording publication.'},400);
+      const next=campaigns.map(c=>c.id===current.id?{...c,content:body.content as string,status:body.status as Campaign['status']}:c);
+      await env.ARINA_KV.put(CAMPAIGNS_KEY,JSON.stringify(next));
+      return jsonResponse({campaigns:next,settings});
     }
   }
 
@@ -653,8 +691,18 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
     if (method === 'GET') {
       return jsonResponse({ inquiries: existing });
     }
+    if(method==='PATCH'&&adminEmail){
+      const body=await request.json().catch(()=>null) as {id?:unknown;status?:unknown;withdrawMarketingConsent?:unknown}|null;
+      const lead=existing.find(l=>l.id===body?.id);
+      if(!lead||!LEAD_STAGES.includes(body?.status as typeof LEAD_STAGES[number]))return jsonResponse({error:'Invalid enquiry update.'},400);
+      const next=existing.map(l=>l.id===lead.id?{...l,status:String(body!.status),updatedAt:new Date().toISOString(),...(body?.withdrawMarketingConsent===true?{marketingConsent:false}:{})}:l);
+      await env.ARINA_KV.put(INQUIRIES_KEY,JSON.stringify(next));
+      return jsonResponse({inquiries:next});
+    }
     if (method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      if (body.websiteTrap) return jsonResponse({error:'Unable to accept this submission.'},400);
+      if (Object.values(body).some(v=>typeof v==='string'&&v.length>6000)) return jsonResponse({error:'Enquiry is too long.'},400);
       const contactName = String(body.contactName || '').trim();
       const email = String(body.email || '').trim();
       if (!contactName || !isValidEmail(email) || contactName.length > 200 || email.length > 254) {
@@ -678,7 +726,9 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
         targetSeason: String(body.targetSeason || 'SS28').trim(),
         targetFob: String(body.targetFob || '').trim() || undefined,
         notes: String(body.notes || '').trim(),
-        source: String(body.source || 'Arina Public Website').trim(),
+        source: String(body.source || 'Arina Public Website').trim().slice(0,200),
+        marketingConsent: body.marketingConsent === true,
+        ...(body.marketingConsent === true ? { consentAt: now.toISOString() } : {}),
         status: 'Received',
       };
 
@@ -1836,7 +1886,31 @@ Include id, metadata ({targetMarket, season, division, productCategory, deckTitl
   return jsonResponse({ error: `API route not found: ${method} ${path}` }, 404);
 }
 
+export async function runScheduledCampaign(env:WorkerEnv,scheduledTime:number):Promise<void>{
+  const spec=campaignSpec(scheduledTime);
+  if(!spec)return;
+  const settings=await env.ARINA_KV.get<{enabled:boolean;ai:boolean}>(CAMPAIGN_SETTINGS_KEY,'json')||{enabled:true,ai:true};
+  if(!settings.enabled)return;
+  const previous=await env.ARINA_KV.get<Campaign[]>(CAMPAIGNS_KEY,'json')||[];
+  if(previous.some(c=>c.id===spec.id))return;
+  let content=campaignTemplate(spec.market,spec.topic),source:Campaign['source']='Template';
+  if(settings.ai&&cleanSecretValue(env.GEMINI_API_KEY)){
+    const budget=await readBudgetState(env);
+    if(budget.monthlySpentUsd+0.002<=budget.monthlyBudgetUsd){
+      try{
+        const prompt='Create one B2B apparel campaign pack for Arina Global Sourcing Co. Market: '+spec.market+'. Topic: '+spec.topic+'. Include separately labelled LinkedIn post, Facebook caption, Instagram caption and visual brief, YouTube short title/description/script and TikTok short script/caption. Include clear order enquiry CTA to https://arinaglobalsourcing.com/#contact, using channel-specific UTM links where supported. Company offices Dublin and Dhaka; services garment sourcing, merchandising, sampling, FOB costing and production coordination. Use English; add a short local-language version for Japan or South Korea labelled for review. Never invent brands served, client relationships, certifications, production capacity, prices or guarantees. Use only approved product imagery; no actual images or publishing. These are drafts for human approval. Do not target private individuals.';
+        const out=await callGeminiContent(cleanSecretValue(env.GEMINI_API_KEY),getGeminiModel(env),[{parts:[{text:prompt}]}]);
+        if(out.ok){await recordUsage(env,'text',0.002);if(out.text.trim()){content=out.text.slice(0,20000);source='AI';}}
+      }catch{/* Provider unavailable: keep free template. */}
+    }
+  }
+  const latest=await env.ARINA_KV.get<Campaign[]>(CAMPAIGNS_KEY,'json')||[];
+  if(latest.some(c=>c.id===spec.id))return;
+  await env.ARINA_KV.put(CAMPAIGNS_KEY,JSON.stringify([{...spec,createdAt:new Date(scheduledTime).toISOString(),content,source,status:'Draft'},...latest].slice(0,52)));
+}
+
 export default {
+  async scheduled(controller:{cron:string;scheduledTime:number},env:WorkerEnv):Promise<void>{if(controller.cron===CAMPAIGN_CRON&&env.NODE_ENV==='production')await runScheduledCampaign(env,controller.scheduledTime);},
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {

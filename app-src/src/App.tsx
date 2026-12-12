@@ -262,8 +262,10 @@ export default function App() {
         return <ConsumptionReportView />;
       case 'reports':
         return <ReportsAnalytics />;
+      case 'website-presentations':
+        return <AdminProductAlbumManager key="website-presentations" homepageOnly adminEmail={currentUser?.email || ''} />;
       case 'product-albums':
-        return <AdminProductAlbumManager adminEmail={currentUser?.email || ''} />;
+        return <AdminProductAlbumManager key="product-albums" adminEmail={currentUser?.email || ''} />;
       case 'settings':
         return <CompanySettings />;
       case 'key-input':

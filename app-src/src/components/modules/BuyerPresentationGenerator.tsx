@@ -59,6 +59,7 @@ import { PresentationLibrary } from './PresentationLibrary';
 import { ChatGptConnectionModal } from '../common/ChatGptConnectionModal';
 
 interface BuyerPresentationGeneratorProps {
+  draftOwner?: string;
   onNavigateToCosting?: () => void;
   onNavigateToLibrary?: () => void;
   onOpenApiVault?: () => void;
@@ -159,7 +160,10 @@ function extractPromptHints(
   };
 }
 
+type PresentationDraft = { version: 1; deck: ExtendedBuyerPresentationDeck; prompt: string; savedAt: string };
+
 export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProps> = ({
+  draftOwner,
   onNavigateToCosting,
   onOpenApiVault,
 }) => {
@@ -244,6 +248,61 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   const editorialSlides = useMemo(() => buildEditorialSlideList(deck), [deck]);
   const totalSlides = deck.editorial ? editorialSlides.length : deck.styles.length + 3;
 
+  // Browser-tab scoped recovery; never store API keys or automatically publish a draft.
+  const draftKey = draftOwner ? 'arina.presentation.draft.v1:' + draftOwner.trim().toLowerCase() : '';
+  const [recoveryDraft, setRecoveryDraft] = useState<PresentationDraft | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftStatus, setDraftStatus] = useState('');
+  useEffect(() => {
+    setDraftReady(false);
+    setRecoveryDraft(null);
+    setDraftStatus('');
+    if (!draftKey) return;
+    try {
+      const raw = sessionStorage.getItem(draftKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as PresentationDraft;
+        if (saved.version === 1 && saved.deck?.metadata && Array.isArray(saved.deck.styles) &&
+            (saved.deck.editorial ? buildEditorialSlideList(saved.deck).length : saved.deck.styles.length + 3) > 0) {
+          setRecoveryDraft(saved);
+        }
+      }
+    } catch {
+      setDraftStatus('Draft recovery unavailable in this browser.');
+    }
+    setDraftReady(true);
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || !draftReady || recoveryDraft) return;
+    try {
+      if (!totalSlides) {
+        sessionStorage.removeItem(draftKey);
+        setDraftStatus('');
+        return;
+      }
+      sessionStorage.setItem(draftKey, JSON.stringify({ version: 1, deck, prompt, savedAt: new Date().toISOString() }));
+      setDraftStatus('Draft auto-saved in this browser tab');
+    } catch {
+      setDraftStatus('Draft could not be auto-saved. Use Save Presentation or download a copy.');
+    }
+  }, [draftKey, draftReady, recoveryDraft, deck, prompt, totalSlides]);
+  const restoreDraft = () => {
+    if (!recoveryDraft || (totalSlides && !window.confirm('Replace current slides with the recovered draft?'))) return;
+    const saved = recoveryDraft;
+    setDeck(saved.deck);
+    setPrompt(saved.prompt || '');
+    setActiveSlideIndex(0);
+    setViewMode('slide');
+    setRecoveryDraft(null);
+    setSaveNotice(null);
+  };
+  const discardDraft = () => {
+    if (!window.confirm('Discard the previous unsaved draft? Saved library files will remain.')) return;
+    try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
+    setRecoveryDraft(null);
+  };
+
+
   // Add a style slide dynamically as per buyer requirement
   const handleAddStyleSlide = () => {
     const nextIdx = deck.styles.length + 1;
@@ -290,6 +349,8 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   const handleClearSlides = () => {
     if (!totalSlides || slideEditBusy) return;
     if (!window.confirm('Clear all slides from the current editor? Saved library files will not be deleted.')) return;
+    try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
+    setRecoveryDraft(null);
     setDeck(createEmptyPresentation());
     setActiveSlideIndex(0);
     setViewMode('slide');
@@ -805,6 +866,17 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           </button>
         </div>
       </div>
+
+      {recoveryDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+          <span>Previous unsaved draft available. Restore or discard it to enable auto-save for your new work.</span>
+          <div className="flex gap-2">
+            <button type="button" disabled={slideEditBusy} onClick={restoreDraft} className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Restore Draft</button>
+            <button type="button" disabled={slideEditBusy} onClick={discardDraft} className="rounded-lg border border-teal-300 bg-white px-3 py-2 font-bold">Discard Draft</button>
+          </div>
+        </div>
+      )}
+      {draftStatus && !recoveryDraft && <p role="status" className="text-xs text-slate-600">{draftStatus}</p>}
 
       {/* Save Success Banner */}
       {saveNotice && (

@@ -30,7 +30,7 @@ function makeCanvas(width: number, height: number): HTMLCanvasElement {
 }
 
 async function renderPdf(file: File, capacity: number): Promise<string[]> {
-  const pdfjs = await import('pdfjs-dist');
+  const pdfjs: any = await import('pdfjs-dist');
   const workerUrl = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl.default;
   const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false });
@@ -124,7 +124,9 @@ async function renderImagePptx(file: File, capacity: number): Promise<string[]> 
       ['rot','flipH','flipV'].some(k => transform.hasAttribute(k) && !['0','false'].includes(transform.getAttribute(k) || ''))) throw unsupported(i);
     const crop = first(pic, A, 'srcRect');
     if (crop && Array.from(crop.attributes).some(attr => Number(attr.value) !== 0)) throw unsupported(i);
-    if (first(pic,A,'effectLst') || first(pic,A,'effectDag') || first(pic,A,'custGeom')) throw unsupported(i);
+    if (first(pic,A,'effectLst')?.children.length || first(pic,A,'effectDag') || first(pic,A,'custGeom')) throw unsupported(i);
+    const geometry = first(pic,A,'prstGeom');
+    if (geometry && geometry.getAttribute('prst') !== 'rect') throw unsupported(i);
     const blip = first(pic, A, 'blip');
     if (!blip || blip.children.length > 0 || blip.hasAttributeNS(R, 'link')) throw unsupported(i);
     const embed = blip.getAttributeNS(R, 'embed');

@@ -206,6 +206,33 @@ export function buildEditorialSlideList(
     .map((slide, index) => ({ ...slide, slideNumber: index + 1 }));
 }
 
+export function createEmptyPresentation(): ExtendedBuyerPresentationDeck {
+  return {
+    id: '',
+    metadata: {
+      buyerName: '', season: '', targetMarket: '', productCategory: '',
+      priceTier: 'Mid-Market / Elevated', deckTitle: '', deckSubtitle: '',
+      dateGenerated: '', companyName: 'ARINA GLOBAL SOURCING CO.',
+      factoryUnits: '', leadDesigner: '', confidentiality: '',
+    },
+    slide1TrendConcept: { conceptTitle: '', targetBuyerContext: '', consumerInsight: '',
+      macroDrivers: '', lifestyleShifts: '', textileDirection: '', keyThemes: [] },
+    slide2ColorPalette: { storyTitle: '', storyDescription: '', palette: [] },
+    slideFinalMoqLeadTime: { moqPerStyle: '', moqPerColorway: '', dyeLotMinimum: '',
+      protoSamplingDays: '', fitApprovalDays: '', bulkProductionDays: '', commercialIncoterm: '',
+      paymentTerms: '', dutyFreeAdvantage: '', complianceCertifications: [], factoryLocation: '' },
+    styles: [],
+    editorial: {
+      cover: { seasonBadge: '', title: '', subtitle: '', heroImageUrl: '', heroImagePrompt: '' },
+      collectionIntent: { headline: '', summary: '', pillars: [], disclaimerNote: '' },
+      materialPlatforms: [], divisionIntros: [],
+      developmentPlan: { coreVolume: [], fashionTest: [], functionalCapsule: [], nextGate: '' },
+      researchSources: { introNote: '', brandBenchmarksAnalyzed: [], sources: [], disclaimerNote: '' },
+    },
+    excludedEditorialSlides: ['cover', 'intent', 'colour-materials', 'range-overview', 'development-plan', 'research-sources'],
+  };
+}
+
 function editorialSlideKey(slide: EditorialSlideDescriptor): string {
   return slide.kind === 'division-intro' ? 'division-intro:' + slide.divisionIndex : slide.kind;
 }

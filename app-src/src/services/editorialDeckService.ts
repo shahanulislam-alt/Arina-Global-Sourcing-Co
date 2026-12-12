@@ -80,6 +80,7 @@ export type EditorialSlideDescriptor =
 
 export interface ExtendedBuyerPresentationDeck extends BuyerPresentationDeck {
   editorial?: EditorialDeckExtension;
+  excludedEditorialSlides?: string[];
 }
 
 const DEFAULT_COVER_HERO = '/assets/website/market-paris.jpg';
@@ -200,7 +201,24 @@ export function buildEditorialSlideList(
   slides.push({ kind: 'development-plan', slideNumber: num++, label: 'Development Plan' });
   slides.push({ kind: 'research-sources', slideNumber: num++, label: 'Research & Sources' });
 
-  return slides;
+  const excluded = new Set(deck.excludedEditorialSlides || []);
+  return slides.filter(slide => !excluded.has(editorialSlideKey(slide)))
+    .map((slide, index) => ({ ...slide, slideNumber: index + 1 }));
+}
+
+function editorialSlideKey(slide: EditorialSlideDescriptor): string {
+  return slide.kind === 'division-intro' ? 'division-intro:' + slide.divisionIndex : slide.kind;
+}
+
+/** Delete the chosen editorial slide, retaining the remaining deck data and numbering. */
+export function deleteEditorialSlide(deck: ExtendedBuyerPresentationDeck, index: number): ExtendedBuyerPresentationDeck {
+  const slides = buildEditorialSlideList(deck);
+  const selected = slides[index];
+  if (!selected || slides.length <= 1) return deck;
+  if (selected.kind === 'style') {
+    return { ...deck, styles: deck.styles.filter((_, i) => i !== selected.styleIndex) };
+  }
+  return { ...deck, excludedEditorialSlides: [...(deck.excludedEditorialSlides || []), editorialSlideKey(selected)] };
 }
 
 function buildCuratedStyleCatalog(

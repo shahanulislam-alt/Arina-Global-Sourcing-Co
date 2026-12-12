@@ -70,6 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'quotation-generator': return 'FOB Price offering';
       case 'documents': return 'Documents Repository';
       case 'reports': return 'Merchandising Analytics & KPIs';
+      case 'user-access': return 'User Access Manager';
       case 'website-presentations': return 'Website Presentation Manager';
       case 'product-albums': return 'Admin Product Album Manager (01–20)';
       case 'settings': return 'Company & Factory Settings';
@@ -130,6 +131,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Zone 3: Compact Status, Controls & Merchandiser Profile */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {currentUser?.role !== 'Merchandiser' && <>
         {/* Admin Product Album Shortcut Button */}
         <button
           type="button"
@@ -203,6 +205,7 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="text-[11px]">Reset</span>
         </button>
 
+        </>}
         {/* Public Website Switch Button */}
         {onBackToWebsite && (
           <button

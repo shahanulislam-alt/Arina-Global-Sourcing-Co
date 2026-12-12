@@ -289,9 +289,11 @@ test('social profiles are public read, admin-only write and reject off-platform 
   assert.equal((await put({LinkedIn:'https://www.linkedin.com/company/example/'})).status,403);
   const headers=await adminHeaders();
   assert.equal((await put({LinkedIn:'https://www.linkedin.com.evil.example/company/example/'},headers)).status,400);
-  assert.equal((await put({LinkedIn:'https://www.linkedin.com/company/example/'},headers)).status,200);
+  assert.equal((await put({Pinterest:'https://www.pinterest.com.evil.example/company/'},headers)).status,400);
+  assert.equal((await put({LinkedIn:'https://www.linkedin.com/company/example/',Pinterest:'https://www.pinterest.com/example/'},headers)).status,200);
   const data=await(await worker.fetch(new Request(endpoint),env)).json();
   assert.equal(data.profiles.LinkedIn,'https://www.linkedin.com/company/example/');
+  assert.equal(data.profiles.Pinterest,'https://www.pinterest.com/example/');
 });
 test('scheduled campaign creates one template draft per run without sending or publishing', async () => {
   const env=createMockEnv(), host='https://example.workers.dev', path='/api/marketing/campaigns';

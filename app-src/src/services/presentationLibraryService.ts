@@ -364,19 +364,15 @@ class PresentationLibraryService {
       dataUrl,
     };
 
-    // Store in IndexedDB
-    try {
-      const db = await this.getDB();
+    // Report a successful save only after the complete file is committed locally.
+    const db = await this.getDB();
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      await new Promise<void>((resolve, reject) => {
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    } catch (err) {
-      console.warn('[presentationLibraryService] IndexedDB put notice:', err);
-    }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Could not save presentation'));
+      tx.onabort = () => reject(tx.error || new Error('Presentation save aborted'));
+      tx.objectStore(STORE_NAME).put(record);
+    });
 
     const all = await this.getAllPresentations();
     const updated = [record, ...all.filter((p) => p.id !== id)];

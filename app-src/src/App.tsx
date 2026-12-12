@@ -81,15 +81,24 @@ export default function App() {
     void checkSession();
     return () => { active = false; };
   }, []);
-  const [viewMode, setViewMode] = useState<'website' | 'portal'>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('portal') === '1' || window.location.hash === '#portal') {
-        return 'portal';
-      }
+  const readViewMode = (): 'website' | 'portal' => {
+    if (typeof window === 'undefined') return 'website';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('portal') === '1' || window.location.hash === '#portal' ? 'portal' : 'website';
+  };
+  const [viewMode, setViewMode] = useState<'website' | 'portal'>(readViewMode);
+  useEffect(() => {
+    const onPopState = () => setViewMode(readViewMode());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  const navigateView = (mode: 'website' | 'portal') => {
+    const target = mode === 'portal' ? '/?portal=1' : '/';
+    if (window.location.pathname + window.location.search + window.location.hash !== target) {
+      window.history.pushState(null, '', target);
     }
-    return 'website';
-  });
+    setViewMode(mode);
+  };
   const [companyProfile, setCompanyProfile] = useState<CompanyProfile>(() =>
     storageService.getCompanyProfile()
   );
@@ -266,7 +275,7 @@ export default function App() {
 
   const handleQuickDemoPortal = () => {
     if (runtime !== 'local') {
-      setViewMode('portal');
+      navigateView('portal');
       return;
     }
     if (!currentUser) {
@@ -283,13 +292,14 @@ export default function App() {
       setCurrentUser(demoUser);
     }
     setActiveModule('overview');
-    setViewMode('portal');
+    navigateView('portal');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBackToWebsite = () => {
     setCompanyProfile(storageService.getCompanyProfile());
-    setViewMode('website');
+    setIsMobileMenuOpen(false);
+    navigateView('website');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -299,12 +309,12 @@ export default function App() {
         company={companyProfile}
         currentUser={currentUser}
         onEnterPortal={() => {
-          setViewMode('portal');
+          navigateView('portal');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onEnterAdminAlbums={() => {
           setActiveModule('product-albums');
-          setViewMode('portal');
+          navigateView('portal');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onQuickDemoPortal={handleQuickDemoPortal}
@@ -345,6 +355,7 @@ export default function App() {
         onSelectModule={setActiveModule}
         isOpenMobile={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
+        onBackToWebsite={handleBackToWebsite}
         onOpenApiVault={() => setIsApiVaultOpen(true)}
       />
 

@@ -314,6 +314,11 @@ export default function App() {
           navigateView('portal');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onManageWebsitePresentations={() => {
+          setActiveModule('website-presentations');
+          navigateView('portal');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onEnterAdminAlbums={() => {
           setActiveModule('product-albums');
           navigateView('portal');

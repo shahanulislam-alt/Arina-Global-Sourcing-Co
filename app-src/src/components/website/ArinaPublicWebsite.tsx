@@ -100,7 +100,17 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
   const contactNameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    inquiryService.listBriefs().then(setSubmittedBriefs).catch(() => {});
+    if (currentUser?.role !== 'Administrator') { setSubmittedBriefs([]); return; }
+    let active = true;
+    inquiryService.listBriefs().then(items => { if(active) setSubmittedBriefs(items); }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser?.role]);
+
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id || id === 'portal') return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
@@ -1230,6 +1240,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                       />
                     </div>
 
+                    <p className="text-[11px] leading-relaxed text-[#65736c]">By submitting, you are asking our team to contact you about this sourcing enquiry. Please do not include confidential personal information or payment details. Your submission does not subscribe you to marketing emails.</p>
                     <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-[11px] text-[#65736c]">
                         Need internal BOM/FOB tools?{' '}

@@ -4,7 +4,8 @@
 
 import PptxGenJS from 'pptxgenjs';
 import { StoredPresentationFile } from '../types/index';
-import { BuyerPresentationDeck } from './buyerTrendPresentationService';
+import { ExtendedBuyerPresentationDeck, buildEditorialSlideList } from './editorialDeckService';
+import { buildBuyerDeckPptxBase64 } from './pptxExportService';
 
 const DB_NAME = 'ArinaPresentationLibraryDB';
 const DB_VERSION = 1;
@@ -323,7 +324,7 @@ class PresentationLibraryService {
    * Save an AI Generated Presentation Deck directly into the Library
    */
   public async saveAiGeneratedDeckToLibrary(
-    deck: BuyerPresentationDeck,
+    deck: ExtendedBuyerPresentationDeck,
     options?: {
       title?: string;
       customNotes?: string;
@@ -334,19 +335,11 @@ class PresentationLibraryService {
     const fileName = `Arina_Global_${deck.metadata.season}_${sanitizedBuyer}_AI_Pitch_Deck.pptx`;
     const title = options?.title || `${deck.metadata.buyerName} ${deck.metadata.season} AI Trend Presentation`;
 
-    // Generate real PPTX base64 content using PptxGenJS
-    let dataUrl: string | undefined;
-    let fileSizeBytes = 2800000;
-
-    try {
-      const base64Pptx = await this.generatePptxBase64FromDeck(deck);
-      if (base64Pptx) {
-        dataUrl = `data:application/vnd.openxmlformats-officedocument.presentationml.presentation;base64,${base64Pptx}`;
-        fileSizeBytes = Math.round((base64Pptx.length * 3) / 4);
-      }
-    } catch (e) {
-      console.warn('[presentationLibraryService] Live PPTX generation notice:', e);
-    }
+    // Use the same complete deck builder as the direct export.
+    const base64Pptx = await buildBuyerDeckPptxBase64(deck);
+    if (!base64Pptx) throw new Error('PowerPoint generation failed');
+    const dataUrl = `data:application/vnd.openxmlformats-officedocument.presentationml.presentation;base64,${base64Pptx}`;
+    const fileSizeBytes = Math.round(base64Pptx.length * 3 / 4);
 
     const record: StoredPresentationFile = {
       id,
@@ -359,7 +352,7 @@ class PresentationLibraryService {
       buyerName: deck.metadata.buyerName,
       season: deck.metadata.season,
       category: deck.metadata.productCategory,
-      slideCount: 7,
+      slideCount: deck.editorial ? buildEditorialSlideList(deck).length : deck.styles.length + 3,
       uploadedAt: new Date().toISOString(),
       uploadedBy: 'Senior Fashion Designer AI',
       notes:
@@ -371,19 +364,15 @@ class PresentationLibraryService {
       dataUrl,
     };
 
-    // Store in IndexedDB
-    try {
-      const db = await this.getDB();
+    // Report a successful save only after the complete file is committed locally.
+    const db = await this.getDB();
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      await new Promise<void>((resolve, reject) => {
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    } catch (err) {
-      console.warn('[presentationLibraryService] IndexedDB put notice:', err);
-    }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Could not save presentation'));
+      tx.onabort = () => reject(tx.error || new Error('Presentation save aborted'));
+      tx.objectStore(STORE_NAME).put(record);
+    });
 
     const all = await this.getAllPresentations();
     const updated = [record, ...all.filter((p) => p.id !== id)];
@@ -742,89 +731,6 @@ startxref
   /**
    * Helper: Generate PPTX Base64 from BuyerPresentationDeck
    */
-  private async generatePptxBase64FromDeck(deck: BuyerPresentationDeck): Promise<string> {
-    const pptx = new PptxGenJS();
-    pptx.layout = 'LAYOUT_16x9';
-
-    const navy = '0F284E';
-    const teal = '0D9488';
-
-    // Slide 1: Cover
-    const slide1 = pptx.addSlide();
-    slide1.background = { color: '0A1128' };
-
-    slide1.addShape(pptx.ShapeType.rect, {
-      x: 0,
-      y: 0,
-      w: '100%',
-      h: 0.15,
-      fill: { color: teal },
-    });
-
-    slide1.addText('ARINA GLOBAL SOURCING CO.', {
-      x: 0.8,
-      y: 0.8,
-      w: 8.4,
-      h: 0.4,
-      fontSize: 14,
-      bold: true,
-      color: '2DD4BF',
-      fontFace: 'Arial',
-    });
-
-    slide1.addText(`${deck.metadata.season} ${deck.metadata.buyerName.toUpperCase()} PROPOSAL`, {
-      x: 0.8,
-      y: 1.4,
-      w: 8.4,
-      h: 1.2,
-      fontSize: 26,
-      bold: true,
-      color: 'FFFFFF',
-      fontFace: 'Arial',
-    });
-
-    slide1.addText(
-      `Senior Fashion Designer Sourcing Presentation\nAshulia & Gazipur Units • BGMEA #4821 • DEPZ Dhaka`,
-      {
-        x: 0.8,
-        y: 2.8,
-        w: 8.4,
-        h: 0.8,
-        fontSize: 12,
-        color: '94A3B8',
-        fontFace: 'Arial',
-      }
-    );
-
-    // Slide 2: Trend Concept
-    const slide2 = pptx.addSlide();
-    slide2.background = { color: 'FFFFFF' };
-
-    slide2.addText(deck.slide1TrendConcept.conceptTitle, {
-      x: 0.8,
-      y: 0.6,
-      w: 8.4,
-      h: 0.5,
-      fontSize: 20,
-      bold: true,
-      color: navy,
-    });
-
-    slide2.addText(
-      `${deck.slide1TrendConcept.targetBuyerContext}\n\nConsumer Insight:\n${deck.slide1TrendConcept.consumerInsight}\n\nTextile Direction:\n${deck.slide1TrendConcept.textileDirection}`,
-      {
-        x: 0.8,
-        y: 1.4,
-        w: 8.4,
-        h: 2.0,
-        fontSize: 11,
-        color: '334155',
-      }
-    );
-
-    return (await pptx.write({ outputType: 'base64' })) as string;
-  }
-
   // -------------------------------------------------------------
   // UTILITIES
   // -------------------------------------------------------------

@@ -31,6 +31,8 @@ import {
   Pencil,
   SlidersHorizontal,
   MessageSquare,
+  Trash2,
+  Save,
 } from 'lucide-react';
 import { Slide1TrendConceptCard } from './presentationSlides/Slide1TrendConceptCard';
 import { Slide2ColorPaletteCard } from './presentationSlides/Slide2ColorPaletteCard';
@@ -46,6 +48,8 @@ import {
   editorialDeckService,
   ExtendedBuyerPresentationDeck,
   buildEditorialSlideList,
+  deleteEditorialSlide,
+  createEmptyPresentation,
 } from '../../services/editorialDeckService';
 import { EditorialSlideRenderer } from './presentationSlides/EditorialDeckSlides';
 import { exportFullBuyerDeckToPPTX } from '../../services/pptxExportService';
@@ -55,6 +59,7 @@ import { PresentationLibrary } from './PresentationLibrary';
 import { ChatGptConnectionModal } from '../common/ChatGptConnectionModal';
 
 interface BuyerPresentationGeneratorProps {
+  draftOwner?: string;
   onNavigateToCosting?: () => void;
   onNavigateToLibrary?: () => void;
   onOpenApiVault?: () => void;
@@ -155,7 +160,10 @@ function extractPromptHints(
   };
 }
 
+type PresentationDraft = { version: 1; deck: ExtendedBuyerPresentationDeck; prompt: string; savedAt: string };
+
 export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProps> = ({
+  draftOwner,
   onNavigateToCosting,
   onOpenApiVault,
 }) => {
@@ -195,17 +203,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   // 2. PRESENTATION DECK STATE (15-20 Editorial Slides)
   // -------------------------------------------------------------
   const [slideCount, setSlideCount] = useState<number>(20);
-  const [deck, setDeck] = useState<ExtendedBuyerPresentationDeck>(() => {
-    return editorialDeckService.synthesizeEditorialDeck({
-      buyerName: 'Zara',
-      season: 'SS28',
-      targetMarket: 'UK & EU',
-      productCategory: 'Full Collection (Menswear + Ladieswear)',
-      department: 'Menswear + Ladieswear',
-      priceTier: 'Mid-Market / Elevated',
-      targetSlideCount: 20,
-    });
-  });
+  const [deck, setDeck] = useState<ExtendedBuyerPresentationDeck>(createEmptyPresentation);
 
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'slide' | 'overview'>('slide');
@@ -250,76 +248,116 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
   const editorialSlides = useMemo(() => buildEditorialSlideList(deck), [deck]);
   const totalSlides = deck.editorial ? editorialSlides.length : deck.styles.length + 3;
 
+  // Browser-tab scoped recovery; never store API keys or automatically publish a draft.
+  const draftKey = draftOwner ? 'arina.presentation.draft.v1:' + draftOwner.trim().toLowerCase() : '';
+  const [recoveryDraft, setRecoveryDraft] = useState<PresentationDraft | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftStatus, setDraftStatus] = useState('');
+  useEffect(() => {
+    setDraftReady(false);
+    setRecoveryDraft(null);
+    setDraftStatus('');
+    if (!draftKey) return;
+    try {
+      const raw = sessionStorage.getItem(draftKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as PresentationDraft;
+        if (saved.version === 1 && saved.deck?.metadata && Array.isArray(saved.deck.styles) &&
+            (saved.deck.editorial ? buildEditorialSlideList(saved.deck).length : saved.deck.styles.length + 3) > 0) {
+          setRecoveryDraft(saved);
+        }
+      }
+    } catch {
+      setDraftStatus('Draft recovery unavailable in this browser.');
+    }
+    setDraftReady(true);
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || !draftReady || recoveryDraft) return;
+    try {
+      if (!totalSlides) {
+        sessionStorage.removeItem(draftKey);
+        setDraftStatus('');
+        return;
+      }
+      sessionStorage.setItem(draftKey, JSON.stringify({ version: 1, deck, prompt, savedAt: new Date().toISOString() }));
+      setDraftStatus('Draft auto-saved in this browser tab');
+    } catch {
+      setDraftStatus('Draft could not be auto-saved. Use Save Presentation or download a copy.');
+    }
+  }, [draftKey, draftReady, recoveryDraft, deck, prompt, totalSlides]);
+  const restoreDraft = () => {
+    if (!recoveryDraft || (totalSlides && !window.confirm('Replace current slides with the recovered draft?'))) return;
+    const saved = recoveryDraft;
+    setDeck(saved.deck);
+    setPrompt(saved.prompt || '');
+    setActiveSlideIndex(0);
+    setViewMode('slide');
+    setRecoveryDraft(null);
+    setSaveNotice(null);
+  };
+  const discardDraft = () => {
+    if (!window.confirm('Discard the previous unsaved draft? Saved library files will remain.')) return;
+    try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
+    setRecoveryDraft(null);
+  };
+
+
   // Add a style slide dynamically as per buyer requirement
   const handleAddStyleSlide = () => {
     const nextIdx = deck.styles.length + 1;
     const num = String(nextIdx).padStart(2, '0');
-    const newStyle: ProposedCommercialStyle & { division?: string; uspTagline?: string; stylingNote?: string } = {
-      styleNumber: `AGS-${season}-S${num}`,
-      styleCode: `S${num}`,
-      division: department.toLowerCase().includes('ladies') && !department.toLowerCase().includes('men') ? 'Ladieswear' : 'Menswear',
-      commercialName: `Elevated ${productCategory} Proposal ${num}`,
-      category: productCategory,
-      uspTagline: 'Custom buyer concept',
-      silhouette: 'Modern Relaxed Proportions with Engineered Clean Fit',
-      keySellingPoints: [`Design concept for ${buyerName}; review against the buyer brief`, 'Confirm construction, fabric performance, and costing with the supplier'],
-      constructionDetails: 'Proposed concept details — confirm with buyer and supplier',
-      fabricComposition: preferredMaterials || '100% Organic Combed Cotton · 210 GSM',
-      fabricGsmOrGauge: '210 GSM',
-      estimatedFobPriceUSD: targetFOBPrice || 'Costing required',
-      targetRetailBenchmark: targetRetailPrice || 'Market-calibrated',
-      stylingNote: 'Style with tonal seasonal separates.',
-      colorways: [
-        { name: 'Chalk Ecru', pantoneCode: 'Pantone 11-0601 TCX', hex: '#F4F1EA' },
-        { name: 'Dark Navy', pantoneCode: 'Pantone 19-4024 TCX', hex: '#1E293B' },
-        { name: 'Sage Leaf', pantoneCode: 'Pantone 15-6316 TCX', hex: '#7C9082' },
-      ],
-      modelPhotoUrl: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=900&auto=format&fit=crop&q=80',
-      productPhotoUrl: 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=900&auto=format&fit=crop&q=80',
-      detailFabricPhotoUrl: 'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=800&auto=format&fit=crop&q=80',
-      detailHemPhotoUrl: 'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&auto=format&fit=crop&q=80',
-      visualSource: 'illustrative-reference',
+    if (isGenerating || isSavingToLibrary || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx) return;
+    const newStyle: ProposedCommercialStyle = {
+      styleNumber: 'AGS-' + season + '-' + (typeof crypto.randomUUID === 'function' ? crypto.randomUUID().slice(0,8) : Date.now().toString(36)),
+      styleCode: 'S' + num,
+      commercialName: '', category: '', silhouette: '', keySellingPoints: [],
+      constructionDetails: '', fabricComposition: '', fabricGsmOrGauge: '',
+      estimatedFobPriceUSD: '', targetRetailBenchmark: '', colorways: [],
+      modelPhotoUrl: '', productPhotoUrl: '', detailFabricPhotoUrl: '', detailHemPhotoUrl: '',
+      visualSource: 'user-uploaded',
     };
-    setDeck((prev) => ({
-      ...prev,
-      styles: [...prev.styles, newStyle],
-    }));
-    setSlideCount((prev) => Math.min(20, prev + 1));
+    const updated = { ...deck, metadata: totalSlides ? deck.metadata : { ...deck.metadata, buyerName, season, targetMarket, productCategory, priceTier, department }, styles: [...deck.styles, newStyle] };
+    setDeck(updated);
+    const addedIndex = updated.editorial ? buildEditorialSlideList(updated).findIndex(d => d.kind === 'style' && d.styleIndex === updated.styles.length - 1) : updated.styles.length + 1;
+    setActiveSlideIndex(Math.max(0, addedIndex));
+    setViewMode('slide');
+    setShowEditDrawer(true);
+    setSaveNotice(null);
   };
 
-  // Remove last style slide
-  const handleRemoveStyleSlide = () => {
-    if (deck.styles.length <= 1) return;
-    setDeck((prev) => ({
-      ...prev,
-      styles: prev.styles.slice(0, prev.styles.length - 1),
-    }));
-    setSlideCount((prev) => Math.max(15, prev - 1));
-    setActiveSlideIndex((prev) => Math.max(0, Math.min(prev, totalSlides - 2)));
-  };
-
-  // Adjust slides when user changes slideCount directly (15 to 20)
-  const handleSelectSlideCount = (count: number) => {
-    const clamped = Math.min(20, Math.max(15, count));
-    setSlideCount(clamped);
-    const newDeck = editorialDeckService.synthesizeEditorialDeck({
-      buyerName,
-      season,
-      targetMarket,
-      productCategory,
-      priceTier,
-      prompt,
-      department,
-      targetRetailPrice,
-      targetFOBPrice,
-      customerRequirements,
-      preferredMaterials,
-      preferredColors,
-      fitPreference,
-      targetSlideCount: clamped,
+  // Remove only the selected slide, not the last style.
+  const slideEditBusy = isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx;
+  const canDeleteSlideAt = (index: number) => totalSlides > 0 && index >= 0 && index < totalSlides &&
+    (Boolean(deck.editorial) || (index >= 2 && index < totalSlides - 1));
+  const canDeleteSlide = canDeleteSlideAt(activeSlideIndex);
+  const handleDeleteSlide = (index: number = activeSlideIndex) => {
+    if (!canDeleteSlideAt(index) || slideEditBusy) return;
+    if (!window.confirm('Delete slide ' + (index + 1) + ': ' + getSlideTitle(index) + '? Save the revised presentation to keep a new copy.')) return;
+    setDeck(prev => totalSlides === 1 ? createEmptyPresentation() : prev.editorial ? deleteEditorialSlide(prev, index) : {
+      ...prev, styles: prev.styles.filter((_, i) => i !== index - 2)
     });
-    setDeck(newDeck);
+    setActiveSlideIndex(i => Math.max(0, Math.min(i > index ? i - 1 : i, totalSlides - 2)));
+    setViewMode('slide');
+    setSaveNotice(null);
+  };
+
+  // Select target count without creating or replacing a deck.
+  const handleSelectSlideCount = (count: number) => {
+    setSlideCount(Math.min(20, Math.max(15, count)));
+  };
+  const handleClearSlides = () => {
+    if (!totalSlides || slideEditBusy) return;
+    if (!window.confirm('Clear all slides from the current editor? Saved library files will not be deleted.')) return;
+    try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
+    setRecoveryDraft(null);
+    setDeck(createEmptyPresentation());
     setActiveSlideIndex(0);
+    setViewMode('slide');
+    setShowEditDrawer(false);
+    setIsFullscreen(false);
+    setSaveNotice(null);
+    setApiNotice(null);
   };
 
   // Keyboard navigation for presentation
@@ -328,6 +366,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
       if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
         return;
       }
+      if (!totalSlides) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         setActiveSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
@@ -343,6 +382,8 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // Handle generation directly from Prompt (auto-inferring buyer/season/market unless customized)
   const handleGenerateBuyerPresentation = async () => {
+    if (!prompt.trim() || slideEditBusy) return;
+    if (totalSlides && !window.confirm('Replace the current slides with a new presentation? Save your current deck first if needed.')) return;
     setIsGenerating(true);
     setApiNotice(null);
     setConnectionMessage('');
@@ -639,6 +680,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // PowerPoint Export (All 7 Slides)
   const handleExportPPTX = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsExportingPptx(true);
     try {
       await exportFullBuyerDeckToPPTX(
@@ -655,6 +697,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // PDF Export / Print
   const handlePrintOrPdf = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsExportingPdf(true);
     try {
       // First try html2pdf with sanitized canvas
@@ -673,12 +716,13 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
 
   // Save generated presentation deck into Presentation Library
   const handleSaveToLibrary = async () => {
+    if (!totalSlides || slideEditBusy) return;
     setIsSavingToLibrary(true);
     setSaveNotice(null);
     try {
       await presentationLibraryService.saveAiGeneratedDeckToLibrary(deck);
       setSaveNotice(
-        `Successfully saved "${deck.metadata.buyerName} ${deck.metadata.season} Proposal" into your Presentation Library!`
+        `Saved ${totalSlides}-slide "${deck.metadata.buyerName} ${deck.metadata.season} Proposal" as a new copy in your Presentation Library!`
       );
       setTimeout(() => setSaveNotice(null), 6000);
     } catch (err: any) {
@@ -823,6 +867,17 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
         </div>
       </div>
 
+      {recoveryDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+          <span>Previous unsaved draft available. Restore or discard it to enable auto-save for your new work.</span>
+          <div className="flex gap-2">
+            <button type="button" disabled={slideEditBusy} onClick={restoreDraft} className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Restore Draft</button>
+            <button type="button" disabled={slideEditBusy} onClick={discardDraft} className="rounded-lg border border-teal-300 bg-white px-3 py-2 font-bold">Discard Draft</button>
+          </div>
+        </div>
+      )}
+      {draftStatus && !recoveryDraft && <p role="status" className="text-xs text-slate-600">{draftStatus}</p>}
+
       {/* Save Success Banner */}
       {saveNotice && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs font-semibold text-teal-900 shadow-sm animate-fade-in">
@@ -877,7 +932,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleSaveToLibrary}
-            disabled={isGenerating || isSavingToLibrary}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-teal-700 hover:bg-teal-800 text-white active:scale-95 disabled:opacity-50"
           >
             {isSavingToLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />}
@@ -887,7 +942,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handlePrintOrPdf}
-            disabled={isGenerating || isExportingPdf}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-rose-700 hover:bg-rose-800 text-white active:scale-95 disabled:opacity-50"
           >
             {isExportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Printer className="h-3.5 w-3.5" />}
@@ -897,7 +952,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleExportPPTX}
-            disabled={isGenerating || isExportingPptx}
+            disabled={!totalSlides || slideEditBusy}
             className="px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs bg-[#0f284e] hover:bg-[#18396e] text-white active:scale-95 disabled:opacity-50"
           >
             {isExportingPptx ? <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" /> : <Presentation className="h-3.5 w-3.5 text-teal-400" />}
@@ -1014,7 +1069,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           <button
             type="button"
             onClick={handleGenerateBuyerPresentation}
-            disabled={isGenerating}
+            disabled={!prompt.trim() || slideEditBusy}
             className="w-full py-3 px-4 rounded-xl bg-[#0f284e] hover:bg-[#18396e] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md active:scale-98 disabled:opacity-50"
           >
             {isGenerating ? (
@@ -1145,7 +1200,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               </span>
               <h2 className="text-sm font-bold text-slate-900">Presentation Slide View</h2>
               <span className="text-xs font-semibold text-slate-500 ml-1">
-                · Slide {activeSlideIndex + 1} of {totalSlides}
+                · {totalSlides ? 'Slide ' + (activeSlideIndex + 1) + ' of ' + totalSlides : '0 slides'}
               </span>
             </div>
 
@@ -1174,26 +1229,34 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               <button
                 type="button"
                 onClick={handleAddStyleSlide}
+                disabled={slideEditBusy}
                 className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-bold border border-teal-200 flex items-center gap-1"
                 title="Add style slide"
               >
                 <Plus className="h-3 w-3" />
                 <span>Style</span>
               </button>
-              {deck.styles.length > 7 && (
-                <button
-                  type="button"
-                  onClick={handleRemoveStyleSlide}
-                  className="px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-700 text-[11px] font-bold border border-slate-200"
-                  title="Remove last style slide"
-                >
-                  -
-                </button>
-              )}
+              <button type="button" onClick={() => handleDeleteSlide()}
+                disabled={!canDeleteSlide || isSavingToLibrary || isGenerating || isRegeneratingSlide || generatingStyleIdx !== null || isExportingPdf || isExportingPptx}
+                className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-40"
+                title="Delete selected slide">
+                <Trash2 className="h-3.5 w-3.5" /> Delete Slide
+              </button>
+              <button type="button" onClick={handleClearSlides} disabled={!totalSlides || slideEditBusy}
+                className="rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-40">
+                Clear All Slides
+              </button>
+              <button type="button" onClick={handleSaveToLibrary} disabled={!totalSlides || slideEditBusy}
+                className="flex items-center gap-1 rounded-lg bg-[#163b30] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#224d3e] disabled:opacity-40"
+                title="Save revised presentation as a new library copy">
+                {isSavingToLibrary ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {isSavingToLibrary ? 'Saving…' : 'Save Presentation'}
+              </button>
 
               <button
                 type="button"
                 onClick={() => setShowEditDrawer((v) => !v)}
+                disabled={!totalSlides}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 transition-colors ${
                   showEditDrawer
                     ? 'bg-[#0f284e] text-white border-[#0f284e]'
@@ -1223,7 +1286,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                   setActiveSlideIndex((prev) => Math.min(totalSlides - 1, prev + 1));
                   setViewMode('slide');
                 }}
-                disabled={activeSlideIndex === totalSlides - 1}
+                disabled={!totalSlides || activeSlideIndex >= totalSlides - 1}
                 className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-30"
                 title="Next Slide"
               >
@@ -1233,6 +1296,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               <button
                 type="button"
                 onClick={() => setIsFullscreen(!isFullscreen)}
+                disabled={!totalSlides}
                 className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               >
@@ -1248,18 +1312,18 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
               const isPaletteThumb = desc ? desc.kind === 'colour-materials' : idx === 1;
               const styleThumb = desc?.kind === 'style' ? deck.styles[desc.styleIndex] : !deck.editorial && idx >= 2 && idx < totalSlides - 1 ? deck.styles[idx - 2] : undefined;
               return (
+                <div key={desc?.kind === 'style' ? 'style-' + styleThumb?.styleNumber + '-' + idx : 'thumb-' + idx} className="relative w-28 min-w-28 shrink-0 rounded-xl">
                 <button
-                  key={`thumb-${idx}`}
                   type="button"
                   onClick={() => { setActiveSlideIndex(idx); setViewMode('slide'); }}
                   aria-label={`Preview slide ${idx + 1}: ${getSlideTitle(idx)}`}
-                  className={`min-w-28 w-28 rounded-xl border bg-white p-2 text-left shrink-0 transition-all ${
+                  className={`w-full rounded-xl border bg-white p-2 text-left transition-all ${
                     activeSlideIndex === idx
                       ? 'border-teal-600 ring-2 ring-teal-100 shadow-xs'
                       : 'border-slate-200 hover:border-slate-400'
                   }`}
                 >
-                  <div className="flex h-11 items-end justify-between rounded-lg bg-gradient-to-br from-[#f7f5ee] to-emerald-50 p-1.5 overflow-hidden">
+                  <div className="flex h-11 items-end justify-between rounded-lg bg-gradient-to-br from-[#f7f5ee] to-emerald-50 p-1.5 pr-6 overflow-hidden">
                     <span className="text-[9px] font-bold text-[#163b30]">{String(idx + 1).padStart(2, '0')}</span>
                     {isPaletteThumb && (
                       <span className="flex gap-0.5">
@@ -1274,12 +1338,26 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
                   </div>
                   <span className="mt-1 block truncate text-[9px] font-semibold text-slate-700">{getSlideTitle(idx)}</span>
                 </button>
+                <button type="button" onClick={() => handleDeleteSlide(idx)}
+                  disabled={!canDeleteSlideAt(idx) || slideEditBusy}
+                  aria-label={`Delete slide ${idx + 1}: ${getSlideTitle(idx)}`}
+                  title={`Delete slide ${idx + 1}`}
+                  className="absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-red-200 bg-white text-red-700 shadow-sm hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-30 disabled:cursor-not-allowed">
+                  <Trash2 className="h-3 w-3" />
+                </button>
+                </div>
               );
             })}
           </div>
 
           {/* Slide Canvas */}
-          {viewMode === 'slide' ? (
+          {!totalSlides ? (
+            <div className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <Presentation className="h-10 w-10 text-slate-400" />
+              <h3 className="text-base font-bold text-slate-800">No slides yet</h3>
+              <p className="max-w-sm text-xs text-slate-500">Write a prompt and create a presentation, import a deck, or use + Style to add a blank product slide.</p>
+            </div>
+          ) : viewMode === 'slide' ? (
             <div
               className={`transition-all ${
                 isFullscreen
@@ -1319,7 +1397,7 @@ export const BuyerPresentationGenerator: React.FC<BuyerPresentationGeneratorProp
           )}
 
           {/* Collapsible Slide Editor (Only visible when clicking "Edit Slide") */}
-          {showEditDrawer && (
+          {totalSlides > 0 && showEditDrawer && (
             <section aria-label="Edit current slide" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>

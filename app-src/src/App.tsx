@@ -153,6 +153,8 @@ export default function App() {
       case 'buyer-presentation':
         return (
           <BuyerPresentationGenerator
+            key={currentUser?.email || 'no-user'}
+            draftOwner={currentUser?.email}
             onNavigateToCosting={() => setActiveModule('fob-costing')}
             onNavigateToLibrary={() => setActiveModule('presentation-library')}
             onOpenApiVault={() => setIsApiVaultOpen(true)}

@@ -80,6 +80,7 @@ export type EditorialSlideDescriptor =
 
 export interface ExtendedBuyerPresentationDeck extends BuyerPresentationDeck {
   editorial?: EditorialDeckExtension;
+  excludedEditorialSlides?: string[];
 }
 
 const DEFAULT_COVER_HERO = '/assets/website/market-paris.jpg';
@@ -200,7 +201,51 @@ export function buildEditorialSlideList(
   slides.push({ kind: 'development-plan', slideNumber: num++, label: 'Development Plan' });
   slides.push({ kind: 'research-sources', slideNumber: num++, label: 'Research & Sources' });
 
-  return slides;
+  const excluded = new Set(deck.excludedEditorialSlides || []);
+  return slides.filter(slide => !excluded.has(editorialSlideKey(slide)))
+    .map((slide, index) => ({ ...slide, slideNumber: index + 1 }));
+}
+
+export function createEmptyPresentation(): ExtendedBuyerPresentationDeck {
+  return {
+    id: '',
+    metadata: {
+      buyerName: '', season: '', targetMarket: '', productCategory: '',
+      priceTier: 'Mid-Market / Elevated', deckTitle: '', deckSubtitle: '',
+      dateGenerated: '', companyName: 'ARINA GLOBAL SOURCING CO.',
+      factoryUnits: '', leadDesigner: '', confidentiality: '',
+    },
+    slide1TrendConcept: { conceptTitle: '', targetBuyerContext: '', consumerInsight: '',
+      macroDrivers: '', lifestyleShifts: '', textileDirection: '', keyThemes: [] },
+    slide2ColorPalette: { storyTitle: '', storyDescription: '', palette: [] },
+    slideFinalMoqLeadTime: { moqPerStyle: '', moqPerColorway: '', dyeLotMinimum: '',
+      protoSamplingDays: '', fitApprovalDays: '', bulkProductionDays: '', commercialIncoterm: '',
+      paymentTerms: '', dutyFreeAdvantage: '', complianceCertifications: [], factoryLocation: '' },
+    styles: [],
+    editorial: {
+      cover: { seasonBadge: '', title: '', subtitle: '', heroImageUrl: '', heroImagePrompt: '' },
+      collectionIntent: { headline: '', summary: '', pillars: [], disclaimerNote: '' },
+      materialPlatforms: [], divisionIntros: [],
+      developmentPlan: { coreVolume: [], fashionTest: [], functionalCapsule: [], nextGate: '' },
+      researchSources: { introNote: '', brandBenchmarksAnalyzed: [], sources: [], disclaimerNote: '' },
+    },
+    excludedEditorialSlides: ['cover', 'intent', 'colour-materials', 'range-overview', 'development-plan', 'research-sources'],
+  };
+}
+
+function editorialSlideKey(slide: EditorialSlideDescriptor): string {
+  return slide.kind === 'division-intro' ? 'division-intro:' + slide.divisionIndex : slide.kind;
+}
+
+/** Delete the chosen editorial slide, retaining the remaining deck data and numbering. */
+export function deleteEditorialSlide(deck: ExtendedBuyerPresentationDeck, index: number): ExtendedBuyerPresentationDeck {
+  const slides = buildEditorialSlideList(deck);
+  const selected = slides[index];
+  if (!selected || slides.length <= 1) return deck;
+  if (selected.kind === 'style') {
+    return { ...deck, styles: deck.styles.filter((_, i) => i !== selected.styleIndex) };
+  }
+  return { ...deck, excludedEditorialSlides: [...(deck.excludedEditorialSlides || []), editorialSlideKey(selected)] };
 }
 
 function buildCuratedStyleCatalog(

@@ -361,7 +361,7 @@ export interface FabricGroupSpec {
     dyeingFinishingPct: number;
     cuttingRoomEndRemnantPct: number;
   };
-  priceUnit: 'kg' | 'metre' | 'yard';
+  priceUnit: 'kg' | 'metre' | 'yard' | 'set';
   priceUSD: number;
 }
 

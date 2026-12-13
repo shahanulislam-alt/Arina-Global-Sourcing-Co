@@ -1,3 +1,4 @@
+import { getSessionSecret } from '../../services/sessionSecrets';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -633,6 +634,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           </div>
         )}
 
+        <FabricReview images={images} chart={extraction} block={templateId} key={JSON.stringify([styleNumber, templateId])} />
         {/* 12-STEP PIPELINE EXECUTION TRACE */}
         {pipelineResult && (
           <div className="space-y-2 pt-2">
@@ -2402,3 +2404,65 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     </div>
   );
 };
+
+
+const reviewFields = {
+  body: 'Body and sleeve fabric', collar: 'Collar', cuff: 'Cuffs',
+  rib: 'Flat-knit rib and tipping', other: 'Placket, trims and other fabrics',
+  feasibility: 'Sampling feasibility and conflicts', checks: 'Evidence still needed'
+};
+type FabricReport = Record<keyof typeof reviewFields, string>;
+
+function FabricReview({images, chart, block}: {
+  images: GarmentVisionImageInput[], chart: MeasurementExtractionResult, block: string
+}) {
+  const inputs = useMemo(() => ({images, chart, block}), [images, chart, block]);
+  const [state, setState] = useState<{inputs: typeof inputs, report?: FabricReport, error?: string}>();
+  const current = state?.inputs === inputs ? state : undefined;
+  const busy = !!state && !state.report && !state.error;
+  const ready = images.length > 0 && !/_Standard_Spec\.xlsx$/i.test(chart.sourceFileName)
+    && chart.rows.some(row => chart.sizeColumns.some(size => Number.isFinite(row.valuesBySize[size])));
+  async function review() {
+    setState({inputs});
+    try {
+      const headers: Record<string,string> = {'Content-Type':'application/json'};
+      const key = getSessionSecret('secure_gemini_api_key');
+      if (key) headers['x-gemini-api-key'] = key;
+      const res = await fetch('/api/cad-universal/vision-spec', {
+        method:'POST', headers, signal: AbortSignal.timeout(90000),
+        body:JSON.stringify({
+          images: images.slice(0, 6).map(({dataUrl,angle}) => ({dataUrl,angle})),
+          fabricReview: {block, baseSize:chart.baseSize, sizes:chart.sizeColumns,
+            rows:chart.rows.map(({description,unit,measurementBasis,valuesBySize}) =>
+              ({description,unit,measurementBasis,valuesBySize}))}
+        })
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success || !Object.keys(reviewFields).every(k =>
+        typeof result.data?.[k] === 'string' && result.data[k].trim())) {
+        setState({inputs,error:res.status === 400 ? 'Check your Gemini key and image formats.' :
+          'Incomplete review. Check Gemini access and quota, then retry.'});
+        return;
+      }
+      setState({inputs,report:result.data});
+    } catch {
+      setState({inputs,error:'Review unavailable. Check your connection and retry.'});
+    }
+  }
+  return <section className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-slate-800 space-y-2">
+    <h3 className="font-bold">Step 3 · AI fabric and construction review</h3>
+    <p>{chart.sourceFileName} · {chart.rows.length} rows · {chart.sizeColumns.join(' / ')}</p>
+    <p>{ready ? 'Review sends the first '+Math.min(images.length,6)+' photos and current measurement rows to Gemini. API charges may apply.' :
+      'Add garment photos and import or paste your measurement chart. Include close-ups of the body, collar and cuffs.'}</p>
+    <button type="button" disabled={!ready || busy} onClick={review}
+      className="rounded-lg bg-teal-700 px-4 py-2 text-white disabled:opacity-50">
+      {busy ? 'Reviewing…' : 'Analyse fabric with Gemini'}</button>
+    <div aria-live="polite">{current?.error}
+      {current?.report && <dl>{(Object.keys(reviewFields) as (keyof FabricReport)[]).map(k =>
+        <div key={k} className="border-t border-teal-200 py-2">
+          <dt className="font-bold">{reviewFields[k]}</dt><dd>{current.report?.[k]}</dd>
+        </div>)}</dl>}
+    </div>
+    <p className="text-xs">Advisory only. Confirm fibre content, GSM, gauge, shrinkage and recovery with the mill or sample tests. This review does not approve construction or change costing.</p>
+  </section>;
+}

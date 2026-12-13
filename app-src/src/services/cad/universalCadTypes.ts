@@ -66,6 +66,10 @@ export type PatternBlockLibraryType =
 export type FabricRole =
   | 'Shell'
   | 'Rib'
+  | 'Collar & Cuff'
+  | 'Flat-Knit Rib'
+  | 'Collar'
+  | 'Cuff'
   | 'Lining'
   | 'Pocketing'
   | 'Contrast'

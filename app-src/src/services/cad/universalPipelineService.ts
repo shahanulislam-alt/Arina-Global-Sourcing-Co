@@ -201,6 +201,13 @@ export async function executeUniversalCadPipeline(
   });
 
   const basePieces = gradedOutput.patternsBySize[updatedExtraction.baseSize] || [];
+  for (const group of input.fabrics.filter(f => f.priceUnit === 'set')) {
+    const parts = basePieces.filter(piece => piece.fabricGroupId === group.id);
+    if (parts.length !== 2 || !parts.some(p => p.blockType === 'Collar' && p.cuttingQuantity === 1)
+      || !parts.some(p => p.blockType === 'Cuff' && p.cuttingQuantity === 2)) {
+      throw new Error('For /set pricing assign one collar and two cuffs to the same Collar & Cuff group.');
+    }
+  }
   const validationReport = validatePatternGeometryAndSeams(basePieces, missingLabels);
 
   if (!validationReport.canApproveForProduction) {

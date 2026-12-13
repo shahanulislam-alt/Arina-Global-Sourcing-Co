@@ -33,6 +33,10 @@ export function calculateFabricGroupConsumption(params: {
   orderQuantity: number;
 }): FabricGroupConsumptionResult {
   const { fabric, marker, orderQuantity } = params;
+  const bySet = fabric.priceUnit === 'set';
+  if (bySet && (fabric.role !== 'Collar & Cuff' || !Number.isFinite(fabric.priceUSD) || fabric.priceUSD <= 0)) {
+    throw new Error('Enter a positive USD price per Collar & Cuff set.');
+  }
   const garments = Math.max(1, marker.completeGarmentsInMarker);
   const isTubular = fabric.constructionType === 'Tubular';
 
@@ -41,10 +45,10 @@ export function calculateFabricGroupConsumption(params: {
   const markerAreaSqMeters = effectiveAreaWidthMeters * marker.markerLengthMeters;
   const markerFabricWeightKg = (markerAreaSqMeters * fabric.gsm) / 1000;
 
-  const netKgPerPc = marker.totalPiecesPlaced > 0 ? markerFabricWeightKg / garments : 0;
+  const netKgPerPc = !bySet && marker.totalPiecesPlaced > 0 ? markerFabricWeightKg / garments : 0;
   const netKgPerDzn = netKgPerPc * 12;
 
-  const netMetresPerPc = marker.totalPiecesPlaced > 0 ? marker.markerLengthMeters / garments : 0;
+  const netMetresPerPc = !bySet && marker.totalPiecesPlaced > 0 ? marker.markerLengthMeters / garments : 0;
   const netMetresPerDzn = netMetresPerPc * 12;
   const netYardsPerPc = netMetresPerPc / 0.9144;
   const netYardsPerDzn = netYardsPerPc * 12;
@@ -64,7 +68,10 @@ export function calculateFabricGroupConsumption(params: {
   const grossYardsPerDzn = grossYardsPerPc * 12;
 
   let fabricCostPerPcUSD = 0;
-  if (fabric.priceUnit === 'kg') {
+  if (bySet) {
+    // A purchased set replaces cut fabric for this group.
+    fabricCostPerPcUSD = fabric.priceUSD;
+  } else if (fabric.priceUnit === 'kg') {
     fabricCostPerPcUSD = grossKgPerPc * fabric.priceUSD;
   } else if (fabric.priceUnit === 'metre') {
     fabricCostPerPcUSD = grossMetresPerPc * fabric.priceUSD;
@@ -83,7 +90,7 @@ export function calculateFabricGroupConsumption(params: {
   return {
     fabricGroupId: fabric.id,
     fabricRole: fabric.role,
-    fabrication: fabric.fabrication,
+    fabrication: bySet ? fabric.fabrication + ' (1 set/pc)' : fabric.fabrication,
     gsm: fabric.gsm,
     constructionType: isTubular ? 'Tubular' : 'Open-Width',
     usableWidthMeters: Number(effectiveAreaWidthMeters.toFixed(4)),

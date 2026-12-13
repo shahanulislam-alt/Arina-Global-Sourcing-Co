@@ -1280,7 +1280,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                         const role = e.target.value as FabricRole;
                         setPipelineResult(null);
                         setFabrics(prev => prev.map((f,i) => i !== idx ? f : {
-                          ...f, role, fabrication: f.fabrication === '1x1 Cotton/Spandex Neck Rib' || f.fabrication.endsWith(' Fabric Spec')
+                          ...f, role,
+                          ...(f.priceUnit === 'set' && role !== 'Collar & Cuff' ? {priceUnit:'kg' as const, priceUSD:0} : {}),
+                          fabrication: f.fabrication === '1x1 Cotton/Spandex Neck Rib' || f.fabrication.endsWith(' Fabric Spec')
                             ? role + ' Fabric Spec' : f.fabrication
                         }));
                       }}
@@ -1317,7 +1319,10 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   {activeTemplate.components.filter(c => resolveComponentFabric(fabrics,c).id === fab.id)
                     .map(c => c.name + ' × ' + c.cuttingQuantity).join(', ') ||
                     'None. Check the block or overlapping fabric roles.'}
-                  {['Collar & Cuff','Flat-Knit Rib','Collar','Cuff'].includes(fab.role) &&
+                  {fab.priceUnit === 'set' ? <p className="mt-1 font-semibold">
+                    1 set = 1 collar + 2 cuffs per garment · {orderQuantity} sets · USD {(fab.priceUSD * orderQuantity).toFixed(2)} total.
+                    Set purchases are excluded from roll consumption.
+                  </p> : ['Collar & Cuff','Flat-Knit Rib','Collar','Cuff'].includes(fab.role) &&
                     <p className="mt-1 text-amber-800">Check composition, GSM and width. Marker estimates assume cut fabric. Confirm fully fashioned trims separately by piece or set.</p>}
                 </div>
 
@@ -1534,31 +1539,30 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     <div className="flex gap-1">
                       <input
                         type="number"
-                        step="0.1"
+                        step="0.01" min="0"
                         value={fab.priceUSD}
-                        onChange={(e) =>
-                          setFabrics((prev) =>
-                            prev.map((f, i) =>
-                              i === idx ? { ...f, priceUSD: Number(e.target.value) || 0 } : f
-                            )
-                          )
-                        }
+                        onChange={(e) => {
+                          const priceUSD = Math.max(0, Number(e.target.value) || 0);
+                          setPipelineResult(null);
+                          setFabrics(prev => prev.map((f,i) => i === idx ? {...f, priceUSD} : f));
+                        }}
                         className="w-1/2 rounded border border-slate-300 px-1 py-1 font-mono"
                       />
                       <select
                         value={fab.priceUnit}
-                        onChange={(e) =>
-                          setFabrics((prev) =>
-                            prev.map((f, i) =>
-                              i === idx ? { ...f, priceUnit: e.target.value as any } : f
-                            )
-                          )
-                        }
+                        onChange={(e) => {
+                          const priceUnit = e.target.value as FabricGroupSpec['priceUnit'];
+                          setPipelineResult(null);
+                          setFabrics(prev => prev.map((f,i) => i === idx ? {...f, priceUnit,
+                            priceUSD: priceUnit === 'set' || f.priceUnit === 'set' ? 0 : f.priceUSD
+                          } : f));
+                        }}
                         className="w-1/2 rounded border border-slate-300 px-1 py-1"
                       >
                         <option value="kg">/kg</option>
                         <option value="metre">/m</option>
                         <option value="yard">/yd</option>
+                        {fab.role === 'Collar & Cuff' && <option value="set">/set</option>}
                       </select>
                     </div>
                   </div>

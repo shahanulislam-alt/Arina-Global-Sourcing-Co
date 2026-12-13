@@ -240,6 +240,20 @@ export function resolveGeometryParamsMm(
   };
 }
 
+export function resolveComponentFabric(fabrics: FabricGroupSpec[], recipe: ComponentRecipeItem): FabricGroupSpec {
+  const {blockType, fabricRole} = recipe;
+  if (blockType === 'Collar' || blockType === 'Cuff') {
+    const trim = fabrics.find(f => f.role === blockType)
+      || fabrics.find(f => f.role === 'Collar & Cuff');
+    if (trim) return trim;
+  }
+  if (fabricRole === 'Rib') {
+    const flat = fabrics.find(f => f.role === 'Flat-Knit Rib');
+    if (flat) return flat;
+  }
+  return getFabricForRole(fabrics, fabricRole);
+}
+
 function getFabricForRole(fabrics: FabricGroupSpec[], role: string): FabricGroupSpec {
   return (
     fabrics.find((f) => f.role === role) ||
@@ -826,7 +840,7 @@ export function generatePatternSetForSizeMm(params: {
   const geom = resolveGeometryParamsMm(extraction, template, size, template.department);
 
   return template.components.map((recipe, idx) => {
-    const fabric = getFabricForRole(fabrics, recipe.fabricRole);
+    const fabric = resolveComponentFabric(fabrics, recipe);
     const expectedCode = `${template.id.toUpperCase().slice(0, 4)}-${size}-${recipe.codeSuffix}`;
     const adj = manualAdjustments.find(
       (a) => a.pieceCode === expectedCode || a.pieceCode.endsWith(`-${recipe.codeSuffix}`)

@@ -1,4 +1,5 @@
 import { getSessionSecret } from '../../services/sessionSecrets';
+import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -1272,17 +1273,20 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             {fabrics.map((fab, idx) => (
               <div key={fab.id} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap min-w-0 items-center gap-2">
                     <select
                       value={fab.role}
-                      onChange={(e) =>
-                        setFabrics((prev) =>
-                          prev.map((f, i) => (i === idx ? { ...f, role: e.target.value as FabricRole } : f))
-                        )
-                      }
+                      onChange={(e) => {
+                        const role = e.target.value as FabricRole;
+                        setPipelineResult(null);
+                        setFabrics(prev => prev.map((f,i) => i !== idx ? f : {
+                          ...f, role, fabrication: f.fabrication === '1x1 Cotton/Spandex Neck Rib' || f.fabrication.endsWith(' Fabric Spec')
+                            ? role + ' Fabric Spec' : f.fabrication
+                        }));
+                      }}
                       className="rounded bg-[#0f1c3f] px-2 py-1 text-xs font-bold text-white"
                     >
-                      {['Shell', 'Rib', 'Lining', 'Pocketing', 'Contrast', 'Padding', 'Interlining'].map((r) => (
+                      {['Shell', 'Rib', 'Collar & Cuff', 'Flat-Knit Rib', 'Collar', 'Cuff', 'Lining', 'Pocketing', 'Contrast', 'Padding', 'Interlining'].map((r) => (
                         <option key={r} value={r}>{r}</option>
                       ))}
                     </select>
@@ -1300,12 +1304,21 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   {fabrics.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => setFabrics((prev) => prev.filter((_, i) => i !== idx))}
+                      onClick={() => { setPipelineResult(null); setFabrics((prev) => prev.filter((_, i) => i !== idx)); }}
                       className="text-rose-600 hover:bg-rose-50 p-1 rounded"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
+                </div>
+
+                <div className="text-xs text-teal-800">
+                  <strong>Assigned pieces · </strong>
+                  {activeTemplate.components.filter(c => resolveComponentFabric(fabrics,c).id === fab.id)
+                    .map(c => c.name + ' × ' + c.cuttingQuantity).join(', ') ||
+                    'None. Check the block or overlapping fabric roles.'}
+                  {['Collar & Cuff','Flat-Knit Rib','Collar','Cuff'].includes(fab.role) &&
+                    <p className="mt-1 text-amber-800">Check composition, GSM and width. Marker estimates assume cut fabric. Confirm fully fashioned trims separately by piece or set.</p>}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">

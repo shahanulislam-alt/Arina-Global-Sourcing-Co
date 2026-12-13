@@ -192,7 +192,7 @@ export const UNIVERSAL_GARMENT_TEMPLATES: UniversalGarmentTemplate[] = [
       }),
       makeFabric({
         id: 'fab-rib',
-        role: 'Rib',
+        role: 'Collar & Cuff',
         fabrication: 'Flat-Knit Collar & Sleeve Rib 360 GSM',
         composition: '100% Combed Cotton',
         gsm: 360,

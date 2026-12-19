@@ -1,3 +1,4 @@
+import { cargoRows } from '../../services/cargoCG01';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Upload,
@@ -522,6 +523,7 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
   };
 
   // STYLE SWITCHER HANDLER
+  const isCargoBlock = styleNumber === 'CG-01' && selectedPresetId === 'cg01' && activeSourceType === 'preset';
   const handleSelectPreset = (presetId: string) => {
     setSelectedPresetId(presetId);
     setActiveSourceType('preset');
@@ -533,7 +535,8 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
     setStyleName(preset.styleName);
     setBuyerName(preset.buyerName);
     setUploadedFileName(preset.sampleFileName);
-    setSpecs(preset.specs);
+    setUnit('cm');
+    setSpecs(preset.specs.map(row => ({...row})));
     setParts(preset.parts);
     setFabrication({
       fabricType: preset.fabricType,
@@ -549,7 +552,7 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
 
     const verifiedMap: Record<string, boolean> = {};
     preset.specs.forEach((s) => {
-      verifiedMap[s.code] = true;
+      verifiedMap[s.code] = preset.id !== 'cg01';
     });
     setTechnicianVerifiedSpecs(verifiedMap);
 
@@ -1922,6 +1925,11 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
             </div>
 
             {/* Fully Editable Brand Measurement Table */}
+            {isCargoBlock && <div className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+              CG-01 • After wash, flat and fastened. Check both sides. Source values and grades in cm per 2-inch waist step.
+              XS / S / M / L / XL / XXL correspond to W28 / W30 / W32 / W34 / W36 / W38.
+              Confirm fit, shrinkage, width, GSM, ratio and quantity before costing. Parts are estimates.
+            </div>}
             <div className="overflow-x-auto max-h-[420px] overflow-y-auto rounded-lg border border-slate-200">
               <table className="w-full text-left text-xs">
                 <thead className="sticky top-0 bg-[#0f1c3f] text-white z-10">
@@ -1930,14 +1938,14 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
                     <th className="py-2.5 px-2 font-semibold">POM Code</th>
                     <th className="py-2.5 px-2 font-semibold min-w-[180px]">Brand Point of Measure</th>
                     <th className="py-2.5 px-1.5 font-semibold text-center">Tol</th>
-                    <th className="py-2.5 px-1.5 font-semibold text-center">XS</th>
-                    <th className="py-2.5 px-1.5 font-semibold text-center">S</th>
+                    <th className="py-2.5 px-1.5 font-semibold text-center">{isCargoBlock ? 'W28' : 'XS'}</th>
+                    <th className="py-2.5 px-1.5 font-semibold text-center">{isCargoBlock ? 'W30' : 'S'}</th>
                     <th className="py-2.5 px-1.5 font-semibold text-center bg-teal-600 text-white font-bold">
-                      M (Base)
+                      {isCargoBlock ? 'W32 (Base)' : 'M (Base)'}
                     </th>
-                    <th className="py-2.5 px-1.5 font-semibold text-center">L</th>
-                    <th className="py-2.5 px-1.5 font-semibold text-center">XL</th>
-                    <th className="py-2.5 px-1.5 font-semibold text-center">XXL</th>
+                    <th className="py-2.5 px-1.5 font-semibold text-center">{isCargoBlock ? 'W34' : 'L'}</th>
+                    <th className="py-2.5 px-1.5 font-semibold text-center">{isCargoBlock ? 'W36' : 'XL'}</th>
+                    <th className="py-2.5 px-1.5 font-semibold text-center">{isCargoBlock ? 'W38' : 'XXL'}</th>
                     <th className="py-2.5 px-1.5 font-semibold text-center">Del</th>
                   </tr>
                 </thead>
@@ -1973,6 +1981,9 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
                           onChange={(e) => handleUpdatePomField(idx, 'description', e.target.value)}
                           className="w-full min-w-[170px] rounded border border-slate-200 px-2 py-1 text-slate-700 font-medium focus:border-teal-600 focus:outline-none"
                         />
+                        {isCargoBlock && cargoRows.filter(row => row.code === pom.code).map(row =>
+                          <div key={row.code} className="mt-1 text-xs text-slate-600">{row.method} · Source grade +{row.grade} cm</div>
+                        )}
                       </td>
                       <td className="py-1.5 px-1 text-center">
                         <input
@@ -1994,7 +2005,7 @@ export const MeasurementChartUpload: React.FC<MeasurementChartUploadProps> = ({ 
                         >
                           <input
                             type="number"
-                            step="0.5"
+                            step={isCargoBlock ? "0.01" : "0.5"}
                             value={pom[sz]}
                             onChange={(e) =>
                               sz === 'm'

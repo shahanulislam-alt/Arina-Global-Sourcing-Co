@@ -92,7 +92,9 @@ export function gradedLibrary(originals:Block[]){
  add('crop','Cropped Jersey Top',knit,tee,{halfChestMm:46,bodyLengthHpsMm:44,acrossShoulderMm:38,sleeveLengthMm:17,bottomHemWidthMm:44}).department='Ladieswear';
  add('short_shirt','Short Sleeve Shirt',woven,'woven_shirt',{sleeveLengthMm:[24,.5],sleeveOpeningMm:18},'CF');
  add('tunic','Long Tunic',woven,'ladies_blouse',{bodyLengthHpsMm:85,hipHalfMm:56,bottomHemWidthMm:60});
- add('maxi','Maxi Dress',woven,'dress_aline',{dressLengthMm:[139,1],sleeveLengthMm:58});
+ const maxi=add('maxi','Maxi Dress',woven,'dress_aline',{dressLengthMm:[139,1],sleeveLengthMm:58});
+ // Long one-way panels require a wide roll in this spread orientation.
+ Object.assign(maxi.defaultFabrics.find(f=>f.role==='Shell')!,{nominalWidthInches:64,usableWidthInches:62.5});
  add('shift','Sleeveless Shift Dress',woven,'dress_aline',{dressLengthMm:96,acrossShoulderMm:34},'SL');
  const skirt=add('skirt','A-Line Midi Skirt',woven,'dress_aline');
  skirt.defaultPomsCm=skirt.defaultPomsCm.filter(p=>['hipHalfMm','waistHalfMm'].includes(p.param));

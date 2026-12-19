@@ -59,9 +59,10 @@ export function partUsage(result:UniversalCadPipelineResult) {
       const share=p.area/total;
       const unit=fabric.priceUnit;
       const gross=unit==='kg'?c.grossKgPerPc:unit==='yard'?c.grossYardsPerPc:c.grossMetresPerPc;
+      const dozen=unit==='kg'?c.grossKgPerDzn:unit==='yard'?c.grossYardsPerDzn:c.grossMetresPerDzn;
       const order=unit==='kg'?c.totalOrderGrossKg:unit==='yard'?c.totalOrderGrossYards:c.totalOrderGrossMetres;
       return {...p,quality:fabric.fabrication,role:fabric.role,gsm:fabric.gsm,unit,share,
-        pc:gross*share,dozen:gross*share*12,order:order*share,cost:c.fabricCostPerPcUSD*share};
+        pc:gross*share,dozen:dozen*share,order:order*share,cost:c.fabricCostPerPcUSD*share};
     });
   });
 }

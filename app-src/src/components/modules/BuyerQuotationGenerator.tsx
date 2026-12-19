@@ -15,6 +15,13 @@ export const BuyerQuotationGenerator: React.FC = () => {
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSent, setIsSent] = useState(false);
 
+  if (!quotation) return (
+    <section className="rounded-xl border bg-white p-6">
+      <h2 className="text-lg font-bold text-slate-900">FOB Price offering</h2>
+      <p className="mt-2 text-sm text-slate-600">No quotation saved yet. Review the style’s fabric consumption and FOB costing before preparing a buyer quotation.</p>
+    </section>
+  );
+
   const handlePrint = () => {
     window.print();
   };

@@ -1,3 +1,4 @@
+import { cargoParts, cargoPreset } from './cargoCG01';
 import { PomSpec } from '../types';
 
 export interface GarmentPart {
@@ -313,6 +314,7 @@ export const STYLE_PRESETS: StylePresetDefinition[] = [
       { id: 'p-ch-07', name: 'Belt Loops Continuous Strip (6 Loops)', category: 'Cuffs & Hem', fabricComponent: 'Cotton Twill 260 GSM', fabricGsm: 260, patternLengthCm: 60, patternWidthCm: 3.5, seamAllowanceCm: 0.5, hemAllowanceCm: 0.0, quantity: 1, cuttingWastagePct: 5.0, notes: 'Folder-folded strip cut into 6 bar-tacked loops' },
     ],
   },
+  cargoPreset,
 
   // 7. Denim Jeans (Denim / Woven)
   {
@@ -688,6 +690,14 @@ export class PartConsumptionEngine {
    * Updates part dimensions dynamically based on parsed POM measurements
    */
   syncPartsWithPoms(parts: GarmentPart[], poms: PomSpec[]): GarmentPart[] {
+    if (parts.length && parts.every(part => part.id.startsWith('cg01-'))) {
+      const dimensions = cargoParts(poms);
+      return parts.map(part => {
+        const match = dimensions.find(item => item.id === part.id);
+        return match ? { ...part, patternLengthCm: match.patternLengthCm, patternWidthCm: match.patternWidthCm,
+          ...(part.category === 'Body Shell' ? { hemAllowanceCm: match.hemAllowanceCm } : {}) } : part;
+      });
+    }
     const bodyLenPom = poms.find((p) => p.code === 'POM-02' || p.description.toLowerCase().includes('length') || p.description.toLowerCase().includes('inseam'));
     const chestPom = poms.find((p) => p.code === 'POM-01' || p.description.toLowerCase().includes('chest') || p.description.toLowerCase().includes('waist') || p.description.toLowerCase().includes('bust'));
     const sleevePom = poms.find((p) => p.code === 'POM-04' || p.code === 'POM-05' || p.description.toLowerCase().includes('sleeve'));

@@ -241,6 +241,11 @@ export function resolveGeometryParamsMm(
 }
 
 export function resolveComponentFabric(fabrics: FabricGroupSpec[], recipe: ComponentRecipeItem): FabricGroupSpec {
+  if(recipe.assignedFabricId){
+    const assigned=fabrics.find(f=>f.id===recipe.assignedFabricId);
+    if(!assigned) throw new Error('Unknown fabric for '+recipe.name);
+    return assigned;
+  }
   const {blockType, fabricRole} = recipe;
   if (blockType === 'Collar' || blockType === 'Cuff') {
     const trim = fabrics.find(f => f.role === blockType)
@@ -314,7 +319,12 @@ function buildBlockGeometryMm(params: {
 
   const bt: PatternBlockLibraryType = recipe.blockType;
 
-  if (bt === 'FrontBody' || bt === 'Bodice' || bt === 'Dress' || (bt === 'Tailoring' && recipe.codeSuffix === 'TF')) {
+  if (recipe.rectangle) {
+    const w=recipe.rectangle.widthMm*wScale+dWid;
+    const h=recipe.rectangle.lengthMm*lScale+dLen;
+    if(!(w>0 && h>0)) throw new Error('Invalid rectangle dimensions for '+recipe.name);
+    rawPoints=[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}];
+  } else if (bt === 'FrontBody' || bt === 'Bodice' || bt === 'Dress' || (bt === 'Tailoring' && recipe.codeSuffix === 'TF')) {
     const isSplitFront =
       template.id === 'woven_shirt' ||
       template.id === 'outerwear_parka' ||
@@ -784,7 +794,7 @@ function buildBlockGeometryMm(params: {
       start: { x: Number(grainStart.x.toFixed(1)), y: Number(grainStart.y.toFixed(1)) },
       end: { x: Number(grainEnd.x.toFixed(1)), y: Number(grainEnd.y.toFixed(1)) },
       angleDeg: grainAngle,
-      allow90Rotation: recipe.fabricRole === 'Rib' || recipe.fabricRole === 'Interlining',
+      allow90Rotation: fabric.role === 'Rib' || fabric.role === 'Interlining',
     },
     notches: notches.map((n) => ({ ...n, position: shiftPoint(n.position) })),
     foldLines: foldLines.map((f) => ({ ...f, start: shiftPoint(f.start), end: shiftPoint(f.end) })),

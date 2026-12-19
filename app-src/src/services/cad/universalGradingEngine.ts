@@ -141,7 +141,7 @@ export function generateAllGradedSizesMm(params: {
       const targetMm = convertMeasurementToMm(chestRow.valuesBySize[size] || 0, chestRow.unit);
       if (targetMm > 0) {
         // Expected width includes seam allowances + shrinkage compensation
-        const shell = fabrics.find((f) => f.role === 'Shell') || fabrics[0];
+        const shell = fabrics.find(f=>f.id===frontPiece.fabricGroupId) || fabrics.find((f) => f.role === 'Shell') || fabrics[0];
         const shrinkFactor = 1 / Math.max(0.5, 1 - Math.abs(shell.widthShrinkagePct) / 100);
         const expectedCuttingWidth = targetMm * shrinkFactor + frontPiece.seamAllowanceMm * 2;
         const delta = Math.abs(frontPiece.widthMm - expectedCuttingWidth);

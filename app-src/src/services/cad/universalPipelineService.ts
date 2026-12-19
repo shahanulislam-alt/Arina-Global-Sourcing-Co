@@ -1,3 +1,4 @@
+import {applyPiecePlan, type PiecePlan} from './piecePlan';
 import {
   EngineeringMaturityStatus,
   FabricGroupConsumptionResult,
@@ -24,6 +25,7 @@ import {
 } from './universalConsumptionEngine';
 
 export interface RunUniversalPipelineInput {
+  piecePlan?: PiecePlan;
   buyerName: string;
   styleNumber: string;
   productDescription: string;
@@ -44,7 +46,8 @@ export interface RunUniversalPipelineInput {
 export async function executeUniversalCadPipeline(
   input: RunUniversalPipelineInput
 ): Promise<UniversalCadPipelineResult> {
-  const template: UniversalGarmentTemplate = findTemplateById(input.templateId);
+  const template: UniversalGarmentTemplate = applyPiecePlan(findTemplateById(input.templateId),input.fabrics,input.piecePlan);
+  if(!input.fabrics.length) throw new Error('Add a fabric quality before generating CAD.');
   const steps: UniversalCadPipelineResult['pipelineSteps'] = [];
 
   // Step 1: Extract & Validate All Measurements
@@ -130,7 +133,8 @@ export async function executeUniversalCadPipeline(
       projectId: `ARINA-CAD-${input.styleNumber || 'NEW'}`,
       generatedAt: new Date().toISOString(),
       maturityStatus: 'Draft',
-      styleMeta: {
+      piecePlan: input.piecePlan,
+    styleMeta: {
         buyerName: input.buyerName,
         styleNumber: input.styleNumber,
         productDescription: input.productDescription,
@@ -303,7 +307,8 @@ export async function executeUniversalCadPipeline(
       projectId: `ARINA-CAD-${input.styleNumber || 'SW'}`,
       generatedAt: new Date().toISOString(),
       maturityStatus,
-      styleMeta: {
+      piecePlan: input.piecePlan,
+    styleMeta: {
         buyerName: input.buyerName,
         styleNumber: input.styleNumber,
         productDescription: input.productDescription,
@@ -330,12 +335,17 @@ export async function executeUniversalCadPipeline(
   }
 
   // Standard Cut & Sew Multi-Fabric Polygon Nesting
+  const rollFabrics=input.fabrics.filter(f=>f.priceUnit!=='set');
   markersByFabric = nestAllFabricMarkersMm({
-    fabrics: input.fabrics,
+    fabrics: rollFabrics,
     gradedPatternsBySize: gradedOutput.patternsBySize,
     sizeRatios: input.sizeRatios,
   });
 
+  // Purchased trims have no physical roll layout. Give the costing engine an empty marker.
+  for(const fabric of input.fabrics.filter(f=>f.priceUnit==='set')){
+    markersByFabric.push(...nestAllFabricMarkersMm({fabrics:[fabric],gradedPatternsBySize:{},sizeRatios:{}}));
+  }
   const activeMarkers = markersByFabric.filter((m) => m.totalPiecesPlaced > 0 || m.unplacedPieces.length > 0);
   const anyUnplaced = activeMarkers.some((m) => m.unplacedPieces.length > 0);
   const anyOverlap = activeMarkers.some((m) => !m.overlapVerifiedZero);
@@ -368,8 +378,8 @@ export async function executeUniversalCadPipeline(
     });
   });
 
-  if (input.compareMultipleWidths) {
-    const shell = input.fabrics.find((f) => f.role === 'Shell') || input.fabrics[0];
+  if (input.compareMultipleWidths && rollFabrics.length) {
+    const shell = rollFabrics.find((f) => f.role === 'Shell') || rollFabrics[0];
     widthComparisonForShell = compareShellFabricWidths({
       shellFabric: shell,
       gradedPatternsBySize: gradedOutput.patternsBySize,
@@ -410,6 +420,7 @@ export async function executeUniversalCadPipeline(
     projectId: `ARINA-CAD-${input.styleNumber || 'STYLE'}`,
     generatedAt: new Date().toISOString(),
     maturityStatus: anyOverlap || anyUnplaced ? 'Draft' : maturityStatus,
+    piecePlan: input.piecePlan,
     styleMeta: {
       buyerName: input.buyerName,
       styleNumber: input.styleNumber,

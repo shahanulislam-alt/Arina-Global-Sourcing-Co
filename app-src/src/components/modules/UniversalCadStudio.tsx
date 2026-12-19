@@ -1,3 +1,5 @@
+import {PieceEditor,PieceReport} from './PieceFabric';
+import type {PiecePlan} from '../../services/cad/piecePlan';
 import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
 import React, { useMemo, useRef, useState } from 'react';
@@ -126,7 +128,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const [styleNumber, setStyleNumber] = useState('AGS-CAD-2026-TS01');
   const [productDescription, setProductDescription] = useState(initialTemplate.name);
   const [season, setSeason] = useState('SS27');
-  const [orderQuantity, setOrderQuantity] = useState<number>(12000);
+  const [orderQuantity, writeQuantity] = useState<number>(12000);
 
   // Vision Images & Options
   const [images, setImages] = useState<GarmentVisionImageInput[]>([]);
@@ -144,15 +146,16 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const [isExtractingFile, setIsExtractingFile] = useState(false);
 
   // Fabrics & Size Ratios
-  const [fabrics, setFabrics] = useState<FabricGroupSpec[]>(() =>
+  const [fabrics, writeFabrics] = useState<FabricGroupSpec[]>(() =>
     structuredClone(initialTemplate.defaultFabrics)
   );
-  const [sizeRatios, setSizeRatios] = useState<Record<string, number>>(() => ({
+  const [sizeRatios, writeRatios] = useState<Record<string, number>>(() => ({
     ...initialTemplate.defaultSizeRatios,
   }));
 
   // Pattern Master Controls
   const [manualAdjustments, setManualAdjustments] = useState<PatternManualAdjustment[]>([]);
+  const [piecePlan,setPiecePlan]=useState<PiecePlan>({assignments:{},extras:[]});
   const [activePatternSizeView, setActivePatternSizeView] = useState<string>(initialTemplate.defaultBaseSize);
   const [patternDisplayMode, setPatternDisplayMode] = useState<'individual' | 'nested'>('individual');
   const [selectedPieceCode, setSelectedPieceCode] = useState<string>('');
@@ -172,11 +175,19 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     return UNIVERSAL_GARMENT_TEMPLATES.filter((t) => t.productFamily === selectedFamily);
   }, [selectedFamily]);
 
+  const invalidatePlan=()=>{
+    setPipelineResult(null);
+    setApprovedByTechnician(false);
+  };
+  const setSizeRatios:typeof writeRatios=(update)=>{invalidatePlan();writeRatios(update);};
+  const setOrderQuantity:typeof writeQuantity=(update)=>{invalidatePlan();writeQuantity(update);};
+  const setFabrics:typeof writeFabrics=(update)=>{ invalidatePlan(); writeFabrics(update); };
   const activeTemplate = useMemo(() => findTemplateById(templateId), [templateId]);
 
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
     setTemplateId(tpl.id);
+    setPiecePlan({assignments:{},extras:[]});
     setProductDescription(tpl.name);
     setFabrics(structuredClone(tpl.defaultFabrics));
     setExtraction(templateToInitialExtraction(tpl.id));
@@ -390,6 +401,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         fabrics,
         sizeRatios,
         manualAdjustments,
+        piecePlan,
         useSewFormerResearchAdapter: useSewFormerAdapter,
         preferRemoteVision,
         approvedByTechnician: overrideApproved ?? approvedByTechnician,
@@ -397,6 +409,11 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       });
 
       setPipelineResult(result);
+      if(result.markersByFabric.some(m=>m.unplacedPieces.length || !m.overlapVerifiedZero || !m.quantityVerifiedExact)){
+        setNotice('Incomplete marker. Check fabric width or assignments. This run was not saved to costing.');
+        setActiveTab('markers');
+        return;
+      }
       if (result.blockedReason) {
         setNotice(result.blockedReason);
         setActiveTab('measurements');
@@ -412,6 +429,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           `Pipeline completed (${result.maturityStatus}): ${Object.keys(result.gradedPatternsBySize).length} graded sizes, ${result.markersByFabric.length} fabric marker(s), Gross ${result.totals.grossKgPerPc} kg/pc (${result.totals.grossKgPerDzn} kg/dzn) — Auto-saved for Consumption & Costing under Style ${result.styleMeta.styleNumber}.`
         );
       }
+    } catch(error) {
+      setNotice(error instanceof Error ? error.message : 'CAD generation failed.');
     } finally {
       setIsRunning(false);
     }
@@ -451,6 +470,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         setExtraction(parsed.measurementExtraction);
         setFabrics(parsed.fabrics);
         setSizeRatios(parsed.sizeRatios);
+        setPiecePlan(parsed.piecePlan ?? {assignments:{},extras:[]});
+        setManualAdjustments([]);
         setPipelineResult(parsed);
         setNotice(`Restored JSON project backup for ${parsed.styleMeta.styleNumber}.`);
       }
@@ -462,6 +483,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const handleSyncToCosting = () => {
     if (!pipelineResult) return;
+    if(pipelineResult.markersByFabric.some(m=>!m.quantityVerifiedExact||!m.overlapVerifiedZero||m.unplacedPieces.length)){
+      setNotice('Correct the incomplete marker before syncing.');return;
+    }
     saveStyleConsumptionFromCadResult(pipelineResult);
     setNotice(
       `Synced ${pipelineResult.styleMeta.styleNumber}: ${pipelineResult.totals.grossKgPerPc} kg/pc (${pipelineResult.totals.grossYardsPerDzn} yds/dzn) to FOB Costing.`
@@ -1221,6 +1245,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       {/* TAB 3: MULTI-FABRIC & SIZE RATIOS */}
       {activeTab === 'fabrics' && (
         <div className="space-y-5 text-xs">
+          <PieceEditor template={activeTemplate} fabrics={fabrics} plan={piecePlan}
+            change={next=>{invalidatePlan();setPiecePlan(next);}} />
           {/* Size Ratio Bar */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -1306,7 +1332,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   {fabrics.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => { setPipelineResult(null); setFabrics((prev) => prev.filter((_, i) => i !== idx)); }}
+                      onClick={() => { setPipelineResult(null); if(piecePlan.extras.some(p=>p.fabricId===fab.id)||Object.values(piecePlan.assignments).includes(fab.id)){setNotice('Reassign parts before removing this quality.');return;} setFabrics((prev) => prev.filter((_, i) => i !== idx)); }}
                       className="text-rose-600 hover:bg-rose-50 p-1 rounded"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1316,8 +1342,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
                 <div className="text-xs text-teal-800">
                   <strong>Assigned pieces · </strong>
-                  {activeTemplate.components.filter(c => resolveComponentFabric(fabrics,c).id === fab.id)
-                    .map(c => c.name + ' × ' + c.cuttingQuantity).join(', ') ||
+                  {activeTemplate.components.filter(c => (piecePlan.assignments[c.codeSuffix] || resolveComponentFabric(fabrics,c)?.id) === fab.id)
+                    .map(c => c.name + ' × ' + c.cuttingQuantity)
+                    .concat(piecePlan.extras.filter(p=>p.fabricId===fab.id).map(p=>p.name+' × '+p.qty)).join(', ') ||
                     'None. Check the block or overlapping fabric roles.'}
                   {fab.priceUnit === 'set' ? <p className="mt-1 font-semibold">
                     1 set = 1 collar + 2 cuffs per garment · {orderQuantity} sets · USD {(fab.priceUSD * orderQuantity).toFixed(2)} total.
@@ -2345,6 +2372,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 </div>
               )}
 
+              <PieceReport result={pipelineResult}/>
               {/* Multi-Fabric Consumption Table */}
               {pipelineResult.consumptionByFabric.length > 0 && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">

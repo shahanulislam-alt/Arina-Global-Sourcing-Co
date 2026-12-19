@@ -209,7 +209,7 @@ export function inferSizeDomainAndDepartment(sizeColumns: string[]): {
   if (/\bUS\s*\d+/.test(joined)) {
     return { sizeDomain: 'US', department: 'Ladieswear' };
   }
-  if (sizeColumns.every((s) => /^\d{2,3}$/.test(s.trim()))) {
+  if (sizeColumns.every((s) => /^W?\d{2,3}$/i.test(s.trim()))) {
     return { sizeDomain: 'Numeric (28-46)', department: 'Menswear' };
   }
   if (sizeColumns.some((s) => /^(XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|6XL)$/i.test(s.trim()))) {
@@ -221,6 +221,7 @@ export function inferSizeDomainAndDepartment(sizeColumns: string[]): {
 function isLikelySizeHeader(cell: string): boolean {
   const s = cell.replace(/\(base\)/gi, '').trim();
   if (!s || s.length > 14) return false;
+  if (/^W\d{2,3}$/i.test(s)) return true;
   if (/^(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|6XL)$/i.test(s)) return true;
   if (/^(UK|EU|US|FR|DE|IT)\s*\d{1,2}$/i.test(s)) return true;
   if (/^\d{1,2}\s*-\s*\d{1,2}\s*M$/i.test(s) || /^(NB|\d{1,2}M|\d{1,2}Y|\d{1,2}T)$/i.test(s)) return true;
@@ -266,6 +267,9 @@ export function extractRowsFromTabularGrid(params: {
 
   const allText = tables.map((t) => t.grid.map((r) => r.join(' ')).join('\n')).join('\n');
   let detectedUnit = detectUnitFromText(allText);
+  // Nominal waist labels may be in inches even when the garment spec is metric.
+  const declared = allText.match(/\b(?:finished garment|measurements?|dimensions?)\s+(?:are\s+)?in\s+(cm|mm|inches|inch)\b/i);
+  if (declared) detectedUnit=detectUnitFromText(declared[1]);
   const measurementBasis = detectMeasurementBasis(allText);
   const warnings: string[] = [];
 
@@ -309,7 +313,7 @@ export function extractRowsFromTabularGrid(params: {
       if ((hasPomOrDesc && sizeMatches.length >= 1) || sizeMatches.length >= 3) {
         headerIdx = r;
         lowerRow.forEach((cell, cIdx) => {
-          if (codeCol === -1 && (cell.includes('code') || cell === 'pom' || cell === 'ref')) {
+          if (codeCol === -1 && (cell.includes('code') || cell === 'pom' || cell === 'ref' || cell === 'id')) {
             codeCol = cIdx;
           } else if (
             descCol === -1 &&
@@ -319,10 +323,13 @@ export function extractRowsFromTabularGrid(params: {
               cell === 'pom name')
           ) {
             descCol = cIdx;
-          } else if (tolCol === -1 && (cell.includes('tol') || cell.includes('+/-'))) {
+          } else if (tolCol === -1 && (cell.includes('tol') || cell.includes('+/-') || cell.includes('±'))) {
             tolCol = cIdx;
           }
         });
+        if (!declared && tolCol >= 0 && /^±\s*(cm|mm|inch|inches)$/i.test(lowerRow[tolCol])) {
+          detectedUnit=detectUnitFromText(lowerRow[tolCol]);
+        }
         sizeMatches.forEach((s) => {
           const cleanLabel = s.label.replace(/\(base\)/i, '').trim();
           if (/base/i.test(s.label)) detectedBaseSize = cleanLabel;
@@ -379,7 +386,9 @@ export function extractRowsFromTabularGrid(params: {
 
       const tol = tolCol >= 0 ? parseToleranceCell(row[tolCol]) : { plus: 1.0, minus: 1.0 };
       const desc = rawDesc || rawCode;
-      const mapping = mapDescriptionToCanonicalParam(desc);
+      const mapping = mapDescriptionToCanonicalParam(
+        /^half opening$/i.test(desc) && sizeCols.some(sc=>/^W\d+$/i.test(sc.label)) ? 'leg opening' : desc
+      );
       const code = rawCode || `POM-${String(allRows.length + 1).padStart(2, '0')}`;
 
       allRows.push({
@@ -408,7 +417,10 @@ export function extractRowsFromTabularGrid(params: {
 
   const sizeColumns = discoveredSizesOrder.length > 0 ? discoveredSizesOrder : ['M'];
   if (!detectedBaseSize) {
+    const declaredBase=allText.match(/\b(W\d{2,3})\s+is\s+(?:the\s+)?base\b/i)?.[1] ??
+      allText.match(/\bbase(?: size)?\s*[:=]?\s*(W\d{2,3})\b/i)?.[1];
     detectedBaseSize =
+      sizeColumns.find(s=>s.toUpperCase()===declaredBase?.toUpperCase()) ||
       sizeColumns.find((s) => /^M$/i.test(s)) ||
       sizeColumns[Math.floor(sizeColumns.length / 2)] ||
       sizeColumns[0];

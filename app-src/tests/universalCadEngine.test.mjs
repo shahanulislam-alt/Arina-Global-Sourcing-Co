@@ -131,11 +131,14 @@ test('executes full 12-step CAD, grading, zero-overlap marker, consumption & exp
     });
 
     assert.equal(result.blockedReason, undefined, `${tpl.id} should not be blocked`);
-    assert.equal(result.maturityStatus, 'Production-Approved', `${tpl.id} should validate cleanly`);
+    // Development blocks may validate geometry but have no approved factory pattern.
+    assert.equal(result.maturityStatus, tpl.geometryParent ? 'Validated' : 'Production-Approved', `${tpl.id} should validate cleanly`);
     assert.equal(Object.keys(result.gradedPatternsBySize).length, tpl.defaultSizeColumns.length);
 
     const basePieces = result.gradedPatternsBySize[extraction.baseSize];
-    assert.ok(basePieces.length >= 3, `${tpl.id} should have >= 3 pattern pieces`);
+    assert.equal(basePieces.length,tpl.components.length,tpl.id);
+    if(tpl.geometryParent) assert.ok(basePieces.length>=2, tpl.id);
+    else assert.ok(basePieces.length >= 3, `${tpl.id} should have >= 3 pattern pieces`);
     if (tpl.id === 'tshirt_basic') {
       const front = basePieces.find((p) => p.blockType === 'FrontBody');
       assert.ok(front && front.widthMm >= 550 && front.widthMm <= 620, `Front width ${front?.widthMm}mm should match 1/2 chest + allowances`);
@@ -157,7 +160,7 @@ test('executes full 12-step CAD, grading, zero-overlap marker, consumption & exp
           assert.equal(m.overlapVerifiedZero, true, `${tpl.id} ${m.fabricRole} marker had polygon overlap`);
           assert.equal(m.quantityVerifiedExact, true, `${tpl.id} ${m.fabricRole} marker had missing piece`);
           assert.ok(m.markerLengthMeters > 0);
-          assert.ok(m.markerEfficiencyPct > 15 && m.markerEfficiencyPct < 100);
+          assert.ok(m.markerEfficiencyPct > 15 && m.markerEfficiencyPct < 100, tpl.id+' '+m.fabricRole+' '+m.markerEfficiencyPct);
         }
       }
       assert.ok(result.totals.grossKgPerPc > 0);

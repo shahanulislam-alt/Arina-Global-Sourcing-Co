@@ -1,3 +1,4 @@
+import {gradedLibrary} from './gradedLibrary';
 import {
   CanonicalGeometryParam,
   DepartmentDivision,
@@ -24,6 +25,7 @@ export interface ComponentRecipeItem {
 }
 
 export interface UniversalGarmentTemplate {
+  geometryParent?:string;
   id: string;
   name: string;
   productFamily: UniversalProductFamily;
@@ -1057,6 +1059,8 @@ export const UNIVERSAL_GARMENT_TEMPLATES: UniversalGarmentTemplate[] = [
     constructionSummary: 'Routed to separate Flat-Knit Yarn Consumption Engine (courses/wales stitch density + linking loss, zero fabric marker waste).',
   },
 ];
+
+UNIVERSAL_GARMENT_TEMPLATES.push(...gradedLibrary(UNIVERSAL_GARMENT_TEMPLATES));
 
 export function findTemplateById(id: string): UniversalGarmentTemplate {
   return UNIVERSAL_GARMENT_TEMPLATES.find((t) => t.id === id) || UNIVERSAL_GARMENT_TEMPLATES[0];

@@ -95,7 +95,7 @@ export function templateToInitialExtraction(templateId: string): MeasurementExtr
     const valuesBySize: Record<string, number | null> = {};
     const rawValuesBySize: Record<string, string> = {};
     tpl.defaultSizeColumns.forEach((sz, idx) => {
-      const val = Number((p.baseValueCm + (idx - baseIdx) * p.gradeStepCm).toFixed(1));
+      const val = Number((p.baseValueCm + (idx - baseIdx) * p.gradeStepCm).toFixed(2));
       valuesBySize[sz] = val;
       rawValuesBySize[sz] = String(val);
     });
@@ -112,7 +112,7 @@ export function templateToInitialExtraction(templateId: string): MeasurementExtr
       valuesBySize,
       rawValuesBySize,
       sourceSheetOrPage: `${tpl.name} Standard Spec`,
-      isVerified: true,
+      isVerified: !tpl.geometryParent,
     };
   });
 

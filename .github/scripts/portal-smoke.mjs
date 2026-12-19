@@ -90,7 +90,16 @@ try {
       await upload.setInputFiles({name:'empty.csv',mimeType:'text/csv',buffer:Buffer.from('bad header')});
       await main.getByText(/No usable measurements found/).waitFor({timeout:5000});
       assert.equal(await main.locator('tbody tr').count(),32);
-      console.log('PASS cargo auto-selection, W32 and empty import protection');
+      const blocks=main.getByLabel('Garment Block Template',{exact:true});
+      assert.equal(await blocks.inputValue(),'cargo_pant');
+      assert.ok(await blocks.locator('option').count()>=70);
+      page.once('dialog',dialog=>dialog.accept());
+      await blocks.selectOption('rash');
+      assert.equal(await blocks.inputValue(),'rash');
+      await blocks.selectOption('cargo_pant');
+      await main.getByText('W32 ★',{exact:true}).waitFor({timeout:5000});
+      assert.equal(await main.locator('tbody tr').count(),32);
+      console.log('PASS garment library, cargo auto-selection, W32 and empty import protection');
     }
     visited.push(label);
     console.log('PASS module mounts: '+label);

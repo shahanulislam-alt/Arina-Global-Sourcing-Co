@@ -183,7 +183,7 @@ export function resolveGeometryParamsMm(
   };
 
   const halfChestMm = findMm('halfChestMm', 540) + easeHalfChestMm;
-  const bodyLengthHpsMm = findMm('bodyLengthHpsMm', 720);
+  const bodyLengthHpsMm = findMm('bodyLengthHpsMm', findMm('backLengthCbMm',705)+15);
   const backLengthCbMm = findMm('backLengthCbMm', bodyLengthHpsMm - 15);
   const acrossShoulderMm = findMm('acrossShoulderMm', Math.round(halfChestMm * 0.85));
   const armholeStraightMm = findMm('armholeStraightMm', Math.round(halfChestMm * 0.46));
@@ -306,7 +306,7 @@ function buildBlockGeometryMm(params: {
   const armholeDepth = geom.armholeStraightMm * lScale * 0.94;
   const bottomHalf = geom.bottomHemWidthMm * wScale + dWid;
   const quarterHem = bottomHalf / 2;
-  const isDress = recipe.blockType === 'Dress' || template.id === 'dress_aline';
+  const isDress = recipe.blockType === 'Dress' || (template.geometryParent ?? template.id) === 'dress_aline';
   const bodyLen = (isDress ? geom.dressLengthMm : geom.bodyLengthHpsMm) * lScale + dLen;
 
   let rawPoints: Point2DMm[] = [];
@@ -326,8 +326,8 @@ function buildBlockGeometryMm(params: {
     rawPoints=[{x:0,y:0},{x:w,y:0},{x:w,y:h},{x:0,y:h}];
   } else if (bt === 'FrontBody' || bt === 'Bodice' || bt === 'Dress' || (bt === 'Tailoring' && recipe.codeSuffix === 'TF')) {
     const isSplitFront =
-      template.id === 'woven_shirt' ||
-      template.id === 'outerwear_parka' ||
+      (template.geometryParent ?? template.id) === 'woven_shirt' ||
+      (template.geometryParent ?? template.id) === 'outerwear_parka' ||
       bt === 'Tailoring' ||
       recipe.cuttingQuantity === 2;
 
@@ -421,7 +421,7 @@ function buildBlockGeometryMm(params: {
           label: 'Front Armhole Notch (L)',
         }
       );
-      if (template.id === 'hoodie_pullover') {
+      if ((template.geometryParent ?? template.id) === 'hoodie_pullover') {
         drillPoints.push(
           { id: 'dp-kp-l', position: { x: cx - 155, y: totalH - hem - 180 }, diameterMm: 3, label: 'Kangaroo Pocket Top-L' },
           { id: 'dp-kp-r', position: { x: cx + 155, y: totalH - hem - 180 }, diameterMm: 3, label: 'Kangaroo Pocket Top-R' }
@@ -438,7 +438,7 @@ function buildBlockGeometryMm(params: {
           label: 'Kangaroo Pocket Placement',
         });
       }
-      if (template.id === 'dress_aline' || template.id === 'ladies_blouse') {
+      if ((template.geometryParent ?? template.id) === 'dress_aline' || (template.geometryParent ?? template.id) === 'ladies_blouse') {
         darts.push({
           id: 'd-bust-r',
           apex: { x: cx + 95, y: slope + armholeDepth + 20 },
@@ -462,7 +462,7 @@ function buildBlockGeometryMm(params: {
       ];
     } else {
       const cx = quarterChest + sa;
-      const dropTail = template.id === 'polo_pique' ? 25 : 0;
+      const dropTail = (template.geometryParent ?? template.id) === 'polo_pique' ? 25 : 0;
       const totalH = bodyLen + dropTail + sa + hem;
       const hemEdge = isDress ? quarterHem * 1.18 + sa : quarterHem + sa;
       rawPoints = [
@@ -589,7 +589,11 @@ function buildBlockGeometryMm(params: {
     });
   } else if (bt === 'Trouser') {
     const isBack = recipe.codeSuffix === 'BL';
-    const rise = (isBack ? geom.backRiseMm : geom.frontRiseMm) * lScale;
+    // Rise follows the curved crotch seam. For cargo use side length less the separate band.
+    const cargo=template.id==='cargo_pant'||template.id==='cargo_shorts';
+    const rise = cargo ? (geom.outseamMm-geom.waistbandHeightMm-geom.inseamMm)*lScale
+      : (isBack ? geom.backRiseMm : geom.frontRiseMm) * lScale;
+    if(cargo && rise<=0) throw new Error('Check cargo outseam, inseam and waistband height.');
     const inseam = geom.inseamMm * lScale + hem + dLen;
     const totalLen = rise + inseam + sa;
     const topHalfW = (isBack ? geom.hipHalfMm * 0.56 : geom.hipHalfMm * 0.48) * wScale + sa + dWid / 2;
@@ -597,10 +601,11 @@ function buildBlockGeometryMm(params: {
     const kneeW = (isBack ? geom.kneeHalfMm * 1.1 : geom.kneeHalfMm * 0.92) * wScale + sa * 2;
     const hemW = (isBack ? geom.legOpeningHalfMm * 1.08 : geom.legOpeningHalfMm * 0.92) * wScale + sa * 2;
     const crotchHook = isBack ? 65 : 40;
+    const waistLift=cargo ? Math.max(0,(isBack?geom.backRiseMm:geom.frontRiseMm)*lScale-geom.waistbandHeightMm*lScale-rise)*0.25 : 0;
     const legCenterX = Math.max(topHalfW, thighW) * 0.55;
 
     rawPoints = [
-      { x: legCenterX - topHalfW * 0.45, y: isBack ? 0 : 18 },
+      { x: legCenterX - topHalfW * 0.45, y: cargo ? -waistLift : isBack ? 0 : 18 },
       { x: legCenterX + topHalfW * 0.5, y: 12 },
       { x: legCenterX + thighW * 0.5 + crotchHook, y: rise },
       { x: legCenterX + kneeW * 0.5, y: rise + inseam * 0.48 },
@@ -850,6 +855,29 @@ export function generatePatternSetForSizeMm(params: {
   const geom = resolveGeometryParamsMm(extraction, template, size, template.department);
 
   return template.components.map((recipe, idx) => {
+    if(template.id==='cargo_pant'||template.id==='cargo_shorts'){
+      // Dimensions in mm by size. Add seam allowances once before fabric compensation.
+      const dim=(code:string)=>{
+        const spec=template.defaultPomsCm.find(p=>p.code===code)!;
+        const row=extraction.rows.find(r=>r.description.trim().toLowerCase()===spec.description.toLowerCase());
+        const v=row?.valuesBySize[size];
+        if(row && v!=null && v>0) return convertMeasurementToMm(v,row.unit);
+        const step=extraction.sizeColumns.indexOf(size)-extraction.sizeColumns.indexOf(extraction.baseSize);
+        return (spec.baseValueCm+step*spec.gradeStepCm)*10;
+      };
+      if(recipe.blockType==='Trouser') recipe={...recipe,hemAllowanceMm:dim('P32')};
+      const cut:Record<string,[number,number]>={
+        CP:[dim('P19')+dim('P21')+20,dim('P20')+30],
+        CFP:[dim('P22')+20,dim('P23')+20],
+        BP:[dim('P27')+20,dim('P28')+30],
+        BFP:[dim('P29')+20,dim('P30')+20],
+        LOOP:[2*dim('P11')+10,dim('P12')+20],
+        PB:[dim('P15')+40,dim('P17')+20],
+        FY:[dim('P14')+20,dim('P13')+30]
+      };
+      const rect=cut[recipe.codeSuffix];
+      if(rect) recipe={...recipe,rectangle:{widthMm:rect[0],lengthMm:rect[1]}};
+    }
     const fabric = resolveComponentFabric(fabrics, recipe);
     const expectedCode = `${template.id.toUpperCase().slice(0, 4)}-${size}-${recipe.codeSuffix}`;
     const adj = manualAdjustments.find(

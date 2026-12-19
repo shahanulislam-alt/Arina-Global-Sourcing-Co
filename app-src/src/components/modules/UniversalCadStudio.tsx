@@ -137,7 +137,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const [preferRemoteVision, setPreferRemoteVision] = useState(false);
 
   // Measurements
-  const [extraction, setExtraction] = useState<MeasurementExtractionResult>(() =>
+  const [extraction, writeExtraction] = useState<MeasurementExtractionResult>(() =>
     templateToInitialExtraction(initialTemplate.id)
   );
   const [pasteText, setPasteText] = useState('');
@@ -179,6 +179,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setPipelineResult(null);
     setApprovedByTechnician(false);
   };
+  const setExtraction:typeof writeExtraction=(update)=>{invalidatePlan();writeExtraction(update);};
   const setSizeRatios:typeof writeRatios=(update)=>{invalidatePlan();writeRatios(update);};
   const setOrderQuantity:typeof writeQuantity=(update)=>{invalidatePlan();writeQuantity(update);};
   const setFabrics:typeof writeFabrics=(update)=>{ invalidatePlan(); writeFabrics(update); };
@@ -389,6 +390,11 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setIsRunning(true);
     setNotice(null);
     try {
+      if(!activeTemplate.isFlatKnitYarnEngine && (!Object.values(sizeRatios).some(v=>v>0) ||
+        Object.entries(sizeRatios).some(([size,v])=>!Number.isInteger(v)||v<0||(v>0&&!extraction.sizeColumns.includes(size))))) {
+        setNotice('Enter a positive marker ratio using sizes from the current measurement chart.');
+        return;
+      }
       const result = await executeUniversalCadPipeline({
         buyerName,
         styleNumber,

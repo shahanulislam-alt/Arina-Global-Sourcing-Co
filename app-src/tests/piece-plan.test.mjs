@@ -27,6 +27,11 @@ test('alternate quality reaches geometry, marker and reconciled part report',()=
   const c=calculateFabricGroupConsumption({fabric:contrast,marker,orderQuantity:120});
   const rows=partUsage({fabrics,gradedPatternsBySize,sizeRatios,markersByFabric,consumptionByFabric:[c]});
   assert.equal(rows.length,2);
+  assert.ok(Math.abs(rows.reduce((sum,r)=>sum+r.dozen,0)-c.grossYardsPerDzn)<1e-8);
+  assert.ok(Math.abs(rows.reduce((sum,r)=>sum+r.cost,0)-c.fabricCostPerPcUSD)<1e-8);
+  const report={fabrics,gradedPatternsBySize,sizeRatios,markersByFabric,consumptionByFabric:[c]};
+  assert.deepEqual(partUsage({...report,markersByFabric:[{...marker,quantityVerifiedExact:false}]}),[]);
+  assert.deepEqual(partUsage({...report,fabrics:[{...contrast,priceUnit:'set'}]}),[]);
   assert.ok(Math.abs(rows.find(r=>r.name==='Pocket').area-0.06)<0.0001);
   assert.ok(Math.abs(rows.reduce((s,r)=>s+r.pc,0)-c.grossYardsPerPc)<1e-8);
   assert.ok(Math.abs(rows.reduce((s,r)=>s+r.order,0)-c.totalOrderGrossYards)<1e-8);

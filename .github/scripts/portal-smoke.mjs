@@ -92,7 +92,7 @@ try {
   await mobile.route('**/api/**',route=>route.fulfill({status:403,contentType:'application/json',body:'{"error":"test only"}'}));
   const m = await mobile.newPage();
   await m.goto(origin);
-  await m.getByText(/Arina Global Sourcing Co\./i).first().waitFor({timeout:15000});
+  await m.getByText(/Arina Global Sourcing Co\./i).filter({visible:true}).first().waitFor({timeout:15000});
   const width = await m.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
   assert.ok(width.scroll<=width.width+2,'Public mobile horizontal overflow: '+JSON.stringify(width));
   console.log('PASS mobile public layout');

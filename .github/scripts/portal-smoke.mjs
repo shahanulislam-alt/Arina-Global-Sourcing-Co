@@ -66,6 +66,21 @@ try {
       return m && m.innerText.trim().length>20 && m.innerText !== previous;
     },prior,{timeout:15000});
     assert.ok((await main.innerText()).trim().length>20, label+' did not render');
+    if(label==='Universal AI CAD Studio'){
+      await main.getByRole('button',{name:/3\. Fabrics & Ratios/}).click();
+      const editor=main.locator('section').filter({has:page.getByText('Fabric by garment part',{exact:true})}).last();
+      const first=editor.locator('select').first();
+      await first.selectOption({index:1});
+      const assigned=await first.inputValue();
+      assert.ok(assigned);
+      await editor.getByText('+ Add rectangular part',{exact:true}).click();
+      await editor.locator('input[type=text], input:not([type])').first().fill('Contrast patch');
+      await editor.getByText('Remove',{exact:true}).click();
+      await main.getByRole('button',{name:/2\. Measurement Chart/}).click();
+      await main.getByRole('button',{name:/3\. Fabrics & Ratios/}).click();
+      assert.equal(await first.inputValue(),assigned);
+      console.log('PASS per-part fabric selection and extra panel controls');
+    }
     visited.push(label);
     console.log('PASS module mounts: '+label);
   }

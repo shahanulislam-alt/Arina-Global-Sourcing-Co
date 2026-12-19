@@ -495,6 +495,7 @@ export interface SweaterYarnConsumptionSummary {
 }
 
 export interface UniversalCadPipelineResult {
+  piecePlan?: import('./piecePlan').PiecePlan;
   projectId: string;
   generatedAt: string;
   maturityStatus: EngineeringMaturityStatus;

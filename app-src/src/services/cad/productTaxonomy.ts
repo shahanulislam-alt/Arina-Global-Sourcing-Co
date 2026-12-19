@@ -10,6 +10,8 @@ import {
 } from './universalCadTypes';
 
 export interface ComponentRecipeItem {
+  assignedFabricId?: string;
+  rectangle?: {widthMm:number;lengthMm:number};
   codeSuffix: string;
   name: string;
   blockType: PatternBlockLibraryType;

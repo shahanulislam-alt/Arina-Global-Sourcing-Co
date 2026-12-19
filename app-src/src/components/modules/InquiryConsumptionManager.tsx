@@ -126,48 +126,7 @@ export const InquiryConsumptionManager: React.FC<{
 
   const [isCalculatingCad, setIsCalculatingCad] = useState<'knit' | 'woven' | null>(null);
 
-  // Ensure Knit & Woven tabs immediately display live Universal AI CAD consumption on first visit
-  useEffect(() => {
-    let active = true;
-    const ensureDefaults = async () => {
-      if (!getLatestStyleConsumption('knit')) {
-        setIsCalculatingCad('knit');
-        try {
-          const { record } = await runUniversalCadConsumptionByStyle({
-            ...templateToDefaultFormState('tshirt_basic', 'knit'),
-            department: 'knit',
-          });
-          if (active) {
-            setKnitReport(record);
-            setKnitForm(recordToFormState(record, 'tshirt_basic'));
-            setRegistryRefreshTick((t) => t + 1);
-          }
-        } finally {
-          if (active) setIsCalculatingCad(null);
-        }
-      }
-      if (!getLatestStyleConsumption('woven')) {
-        try {
-          const { record } = await runUniversalCadConsumptionByStyle({
-            ...templateToDefaultFormState('woven_shirt', 'woven'),
-            department: 'woven',
-          });
-          if (active) {
-            setWovenReport(record);
-            setWovenForm(recordToFormState(record, 'woven_shirt'));
-            setRegistryRefreshTick((t) => t + 1);
-          }
-        } catch {
-          // fallback handled by manual run button
-        }
-      }
-    };
-    void ensureDefaults();
-    return () => {
-      active = false;
-    };
-  }, []);
-
+  // Load saved reports above. Never run or save sample markers on navigation.
   // 3. SWEATER DEPT STATE (Only standalone panel/yarn weight calculator per spec)
   const [sweaterData, setSweaterData] = useState({
     styleRef: 'AR-SW-3022',
@@ -710,7 +669,7 @@ export const InquiryConsumptionManager: React.FC<{
                 </div>
               ) : (
                 <p className="py-8 text-xs text-slate-500 text-center">
-                  Computing Universal AI CAD marker consumption...
+                  {isCalculatingCad === dept ? 'Computing marker consumption…' : 'Choose a style and run Universal CAD Consumption, or load a saved report.'}
                 </p>
               )}
             </div>

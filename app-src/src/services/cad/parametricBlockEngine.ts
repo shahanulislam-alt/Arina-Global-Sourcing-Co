@@ -589,7 +589,11 @@ function buildBlockGeometryMm(params: {
     });
   } else if (bt === 'Trouser') {
     const isBack = recipe.codeSuffix === 'BL';
-    const rise = (isBack ? geom.backRiseMm : geom.frontRiseMm) * lScale;
+    // Rise follows the curved crotch seam. For cargo use side length less the separate band.
+    const cargo=template.id==='cargo_pant'||template.id==='cargo_shorts';
+    const rise = cargo ? (geom.outseamMm-geom.waistbandHeightMm-geom.inseamMm)*lScale
+      : (isBack ? geom.backRiseMm : geom.frontRiseMm) * lScale;
+    if(cargo && rise<=0) throw new Error('Check cargo outseam, inseam and waistband height.');
     const inseam = geom.inseamMm * lScale + hem + dLen;
     const totalLen = rise + inseam + sa;
     const topHalfW = (isBack ? geom.hipHalfMm * 0.56 : geom.hipHalfMm * 0.48) * wScale + sa + dWid / 2;
@@ -597,10 +601,11 @@ function buildBlockGeometryMm(params: {
     const kneeW = (isBack ? geom.kneeHalfMm * 1.1 : geom.kneeHalfMm * 0.92) * wScale + sa * 2;
     const hemW = (isBack ? geom.legOpeningHalfMm * 1.08 : geom.legOpeningHalfMm * 0.92) * wScale + sa * 2;
     const crotchHook = isBack ? 65 : 40;
+    const waistLift=cargo ? Math.max(0,(isBack?geom.backRiseMm:geom.frontRiseMm)*lScale-geom.waistbandHeightMm*lScale-rise)*0.25 : 0;
     const legCenterX = Math.max(topHalfW, thighW) * 0.55;
 
     rawPoints = [
-      { x: legCenterX - topHalfW * 0.45, y: isBack ? 0 : 18 },
+      { x: legCenterX - topHalfW * 0.45, y: cargo ? -waistLift : isBack ? 0 : 18 },
       { x: legCenterX + topHalfW * 0.5, y: 12 },
       { x: legCenterX + thighW * 0.5 + crotchHook, y: rise },
       { x: legCenterX + kneeW * 0.5, y: rise + inseam * 0.48 },
@@ -860,6 +865,7 @@ export function generatePatternSetForSizeMm(params: {
         const step=extraction.sizeColumns.indexOf(size)-extraction.sizeColumns.indexOf(extraction.baseSize);
         return (spec.baseValueCm+step*spec.gradeStepCm)*10;
       };
+      if(recipe.blockType==='Trouser') recipe={...recipe,hemAllowanceMm:dim('P32')};
       const cut:Record<string,[number,number]>={
         CP:[dim('P19')+dim('P21')+20,dim('P20')+30],
         CFP:[dim('P22')+20,dim('P23')+20],

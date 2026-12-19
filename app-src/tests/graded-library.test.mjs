@@ -28,6 +28,9 @@ test('cargo pocket includes pleat allowance, follows grading and responds to cha
  assert.equal(chart.rows.length,32);
  assert.equal(chart.rows[4].valuesBySize.W34,34.25);
  const width=size=>pieces(b,chart,size).find(p=>p.code.endsWith('-CP')).widthMm;
+ const legs=pieces(b,chart,'W32').filter(p=>p.blockType==='Trouser');
+ assert.equal(legs.length,2);
+ assert.ok(legs.every(p=>p.hemAllowanceMm===30 && p.heightMm<1150));
  const base=width('W32');
  assert.ok(width('W38')>base);
  chart.rows[20].valuesBySize.W32+=1;

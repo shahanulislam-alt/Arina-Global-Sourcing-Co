@@ -188,6 +188,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
     setTemplateId(tpl.id);
+    if (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01') {
+      setStyleNumber(tpl.id==='cargo_pant'?'CG-01':'DEV-'+tpl.id.toUpperCase());
+    }
     setPiecePlan({assignments:{},extras:[]});
     setProductDescription(tpl.name);
     setFabrics(structuredClone(tpl.defaultFabrics));
@@ -243,12 +246,17 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     const params=new Set(chart.rows.map(row=>row.mappedParam));
     const pants=params.has('waistHalfMm') && params.has('inseamMm') &&
       (params.has('frontRiseMm') || params.has('backRiseMm')) && !params.has('halfChestMm');
-    const switchBlock=pants && !activeTemplate.components.some(c=>c.blockType==='Trouser');
-    const block=switchBlock ? findTemplateById('trouser_chino') : activeTemplate;
+    const cargo=pants && (chart.rows.some(r=>/\bcargo\b/i.test(r.description)) || /cargo/i.test(chart.sourceFileName));
+    const inside=chart.rows.find(r=>r.mappedParam==='inseamMm')?.valuesBySize[chart.baseSize];
+    const cm=Number(inside)*(chart.detectedUnit==='mm'?0.1:chart.detectedUnit==='inches'?2.54:1);
+    const target=cargo?(cm>0 && cm<40?'cargo_shorts':'cargo_pant'):
+      pants && (!activeTemplate.components.some(c=>c.blockType==='Trouser') || activeTemplate.id.startsWith('cargo_'))?'trouser_chino':templateId;
+    const switchBlock=target!==templateId;
+    const block=findTemplateById(target);
     if(switchBlock){
       handleSelectTemplate(block.id);
       setSelectedFamily('All');
-      if(chart.rows.some(row=>/cargo/i.test(row.description))) setProductDescription('Cargo trousers');
+
     }
     setSelectedPieceCode('');
     setManualAdjustments([]);
@@ -257,7 +265,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setExtraction({...chart,missingCriticalParams:validateCriticalMeasurements(chart.rows,chart.baseSize,block.criticalMeasurements)});
     setSizeRatios(Object.fromEntries(chart.sizeColumns.map(size=>[size,size===chart.baseSize?3:1])));
     setActivePatternSizeView(chart.baseSize);
-    setNotice((switchBlock?'Switched to the trouser block. Review fabric assignments, pockets and style number. ':'')+
+    setNotice((switchBlock?'Loaded '+block.name+'. Review fabric assignments, pockets and style number. ':'')+
       `Imported ${chart.rows.length} POMs in ${chart.detectedUnit} · base ${chart.baseSize}. Confirm size ratios before nesting.`);
     return true;
   };
@@ -598,9 +606,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               onChange={(e) => setSelectedFamily(e.target.value as any)}
               className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-800"
             >
-              <option value="All">All 16 Product Families</option>
+              <option value="All">All families ({UNIVERSAL_GARMENT_TEMPLATES.length} blocks)</option>
               {UNIVERSAL_PRODUCT_FAMILIES.map((f) => (
-                <option key={f} value={f}>{f}</option>
+                <option key={f} value={f}>{f} ({UNIVERSAL_GARMENT_TEMPLATES.filter(t=>t.productFamily===f).length})</option>
               ))}
             </select>
           </div>
@@ -608,16 +616,24 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           <div className="md:col-span-2">
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Garment Block Template</label>
             <select
-              value={templateId}
-              onChange={(e) => handleSelectTemplate(e.target.value)}
+              aria-label="Garment Block Template"
+              value={filteredTemplates.some(t=>t.id===templateId)?templateId:''}
+              onChange={(e) => {
+                if(!e.target.value) return;
+                if(!extraction.sourceFileName.endsWith('_Standard_Spec.xlsx') && !window.confirm('Replace the imported measurement chart and fabric assignments with this block?')) return;
+                handleSelectTemplate(e.target.value);
+              }}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-900"
             >
+              <option value="" disabled>Choose a garment block</option>
               {filteredTemplates.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name} ({t.productFamily} · {t.department})
+                  {t.name} · {t.department} · {t.defaultPomsCm.length} POMs
                 </option>
               ))}
             </select>
+            <p className="mt-1 text-[11px] leading-4 text-slate-600">Active: {activeTemplate.name} · {extraction.rows.length} POMs · Base {extraction.baseSize} · {extraction.sizeColumns.length} sizes</p>
+            {activeTemplate.geometryParent && <p className="text-[11px] text-amber-800">Development block. Check fit, fabric and pattern pieces before costing.</p>}
           </div>
 
           <div>

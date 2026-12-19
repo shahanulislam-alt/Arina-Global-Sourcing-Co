@@ -235,23 +235,40 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     e.target.value = '';
   };
 
+  const applyImportedChart = (chart: MeasurementExtractionResult) => {
+    if (!chart.rows.some(row=>Object.values(row.valuesBySize).some(v=>v!=null && v>0))) {
+      setNotice('No usable measurements found. Check the size headers and values. The current chart was kept.');
+      return false;
+    }
+    const params=new Set(chart.rows.map(row=>row.mappedParam));
+    const pants=params.has('waistHalfMm') && params.has('inseamMm') &&
+      (params.has('frontRiseMm') || params.has('backRiseMm')) && !params.has('halfChestMm');
+    const switchBlock=pants && !activeTemplate.components.some(c=>c.blockType==='Trouser');
+    const block=switchBlock ? findTemplateById('trouser_chino') : activeTemplate;
+    if(switchBlock){
+      handleSelectTemplate(block.id);
+      setSelectedFamily('All');
+      if(chart.rows.some(row=>/cargo/i.test(row.description))) setProductDescription('Cargo trousers');
+    }
+    setSelectedPieceCode('');
+    setManualAdjustments([]);
+    setConstructionConfirmed(false);
+    setDxfAuditResult(null);
+    setExtraction({...chart,missingCriticalParams:validateCriticalMeasurements(chart.rows,chart.baseSize,block.criticalMeasurements)});
+    setSizeRatios(Object.fromEntries(chart.sizeColumns.map(size=>[size,size===chart.baseSize?3:1])));
+    setActivePatternSizeView(chart.baseSize);
+    setNotice((switchBlock?'Switched to the trouser block. Review fabric assignments, pockets and style number. ':'')+
+      `Imported ${chart.rows.length} POMs in ${chart.detectedUnit} · base ${chart.baseSize}. Confirm size ratios before nesting.`);
+    return true;
+  };
+
   const handleMeasurementUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsExtractingFile(true);
     try {
       const extracted = await extractMeasurementChartFile(file, activeTemplate.criticalMeasurements);
-      setExtraction(extracted);
-      const nextRatios: Record<string, number> = {};
-      extracted.sizeColumns.forEach((sz, idx) => {
-        nextRatios[sz] = idx === Math.floor(extracted.sizeColumns.length / 2) ? 3 : 1;
-      });
-      setSizeRatios(nextRatios);
-      setActivePatternSizeView(extracted.baseSize);
-      setApprovedByTechnician(false);
-      setNotice(
-        `Extracted ${extracted.rows.length} measurement points across ${extracted.sheetsOrPagesProcessed.length} sheet/page(s) (${extracted.sizeColumns.join(', ')}).`
-      );
+      applyImportedChart(extracted);
     } catch (err: any) {
       setNotice(`Measurement extraction warning: ${err?.message || 'Unable to parse file'}`);
     } finally {
@@ -267,16 +284,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       'Pasted_Measurement_Chart.tsv',
       activeTemplate.criticalMeasurements
     );
-    setExtraction(extracted);
-    const nextRatios: Record<string, number> = {};
-    extracted.sizeColumns.forEach((sz, idx) => {
-      nextRatios[sz] = idx === Math.floor(extracted.sizeColumns.length / 2) ? 3 : 1;
-    });
-    setSizeRatios(nextRatios);
-    setActivePatternSizeView(extracted.baseSize);
+    if (!applyImportedChart(extracted)) return;
     setIsPasteOpen(false);
     setPasteText('');
-    setNotice(`Parsed ${extracted.rows.length} POMs across sizes: ${extracted.sizeColumns.join(', ')}.`);
   };
 
   const handleAddCustomSizeColumn = () => {

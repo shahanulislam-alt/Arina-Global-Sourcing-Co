@@ -80,6 +80,17 @@ try {
       await main.getByRole('button',{name:/3\. Fabrics & Ratios/}).click();
       assert.equal(await first.inputValue(),assigned);
       console.log('PASS per-part fabric selection and extra panel controls');
+      await main.getByRole('button',{name:/2\. Measurement Chart/}).click();
+      const upload=main.locator('input[type=file][accept*="xlsx"]').first();
+      const csv="CG–01    /    MEN’S STRAIGHT CARGO     •     OLIVE COTTON TWILL     /     SAMPLE SPEC 01,,,,,,,,,\nFinished garment in cm after wash   •   Lay flat, fasten and smooth without stretching. Check both sides. W labels are nominal inches.,,,,,,,,,\nW32 is the base. Grade is the change per two waist sizes (2 inches). Apply ± tolerance to each listed measure. Confirm fit and shrinkage before bulk cutting.,,,,,,,,,\nID,Point of measure,± cm,Grade,W28,W30,W32,W34,W36,W38\nP01,Half waist,0.7,2.5,36.5,39,41.5,44,46.5,49\nP02,Half hip,1,2.5,48,50.5,53,55.5,58,60.5\nP03,Front rise,0.5,0.7,26.6,27.3,28,28.7,29.4,30.1\nP04,Back rise,0.7,1,37,38,39,40,41,42\nP05,Half thigh,0.7,1.25,30.5,31.75,33,34.25,35.5,36.75\nP06,Half knee,0.5,0.6,21.8,22.4,23,23.6,24.2,24.8\nP07,Half opening,0.5,0.5,19,19.5,20,20.5,21,21.5\nP08,Inseam,1,0,81,81,81,81,81,81\nP09,Outseam,1,0.7,105.6,106.3,107,107.7,108.4,109.1\nP10,Waistband height,0.2,0,4,4,4,4,4,4\nP11,Loop width,0.1,0,1.2,1.2,1.2,1.2,1.2,1.2\nP12,Loop clearance,0.2,0,4.5,4.5,4.5,4.5,4.5,4.5\nP13,Fly length,0.5,0.5,15,15.5,16,16.5,17,17.5\nP14,Fly width,0.2,0,3.5,3.5,3.5,3.5,3.5,3.5\nP15,Front opening,0.5,0.3,16.4,16.7,17,17.3,17.6,17.9\nP16,Front pocket inset,0.3,0.2,5.6,5.8,6,6.2,6.4,6.6\nP17,Front bag depth,0.5,0.5,26,26.5,27,27.5,28,28.5\nP18,Cargo flap position,0.5,0.5,30,30.5,31,31.5,32,32.5\nP19,Cargo width,0.3,0.5,18,18.5,19,19.5,20,20.5\nP20,Cargo height,0.3,0.5,19,19.5,20,20.5,21,21.5\nP21,Cargo pleat intake,0.3,0,6,6,6,6,6,6\nP22,Cargo flap width,0.3,0.5,18.6,19.1,19.6,20.1,20.6,21.1\nP23,Cargo flap depth,0.2,0,6,6,6,6,6,6\nP24,Cargo mouth drop,0.2,0,1,1,1,1,1,1\nP25,Back flap drop,0.3,0.2,4.6,4.8,5,5.2,5.4,5.6\nP26,Back pocket offset,0.3,0.3,3.4,3.7,4,4.3,4.6,4.9\nP27,Back pocket width,0.3,0.4,14.7,15.1,15.5,15.9,16.3,16.7\nP28,Back pocket depth,0.3,0.4,15.2,15.6,16,16.4,16.8,17.2\nP29,Back flap width,0.3,0.4,15.2,15.6,16,16.4,16.8,17.2\nP30,Back flap depth,0.2,0,5,5,5,5,5,5\nP31,Back mouth drop,0.2,0,1,1,1,1,1,1\nP32,Hem turn-up,0.2,0,3,3,3,3,3,3";
+      await upload.setInputFiles({name:'Cargo.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+      await main.getByText('W32 ★',{exact:true}).waitFor({timeout:5000});
+      assert.equal(await main.locator('tbody tr').count(),32);
+      assert.equal(await main.getByText(/Missing Critical Measurements/i).count(),0);
+      await upload.setInputFiles({name:'empty.csv',mimeType:'text/csv',buffer:Buffer.from('bad header')});
+      await main.getByText(/No usable measurements found/).waitFor({timeout:5000});
+      assert.equal(await main.locator('tbody tr').count(),32);
+      console.log('PASS cargo auto-selection, W32 and empty import protection');
     }
     visited.push(label);
     console.log('PASS module mounts: '+label);
@@ -92,7 +103,7 @@ try {
   await mobile.route('**/api/**',route=>route.fulfill({status:403,contentType:'application/json',body:'{"error":"test only"}'}));
   const m = await mobile.newPage();
   await m.goto(origin);
-  await m.getByText(/Arina Global Sourcing Co\./i).first().waitFor({timeout:15000});
+  await m.getByText(/Arina Global Sourcing Co\./i).filter({visible:true}).first().waitFor({timeout:15000});
   const width = await m.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
   assert.ok(width.scroll<=width.width+2,'Public mobile horizontal overflow: '+JSON.stringify(width));
   console.log('PASS mobile public layout');

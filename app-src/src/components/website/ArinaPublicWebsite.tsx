@@ -231,7 +231,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                 Arina Global Sourcing Co.
               </span>
               <small className="mt-0.5 hidden sm:block text-[9px] font-semibold tracking-[0.10em] text-[#65736c] uppercase">
-                Apparel Buying House · Bangladesh
+                Apparel sourcing · Dublin &amp; Dhaka
               </small>
             </span>
           </a>
@@ -338,18 +338,18 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
       <main>
         {/* HERO SECTION */}
-        <section id="home" className="pt-10 pb-14 sm:pt-14 sm:pb-16">
+        <section id="home" className="scroll-mt-20 pt-10 pb-14 sm:pt-14 sm:pb-16">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
             <div className="mb-9 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
               <div className="min-w-0 lg:col-span-7">
                 <p className="mb-3.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#668046]">
-                  Apparel buying house · Bangladesh &amp; Ireland
+                  For fashion brands and retailers
                 </p>
                 <h1 className="font-serif text-[clamp(42px,6vw,78px)] font-normal leading-[0.99] tracking-[-0.03em] text-[#17231f]">
-                  Apparel sourcing from first brief to{' '}
+                  Apparel sourcing from first sample to{' '}
                   <em className="italic text-[#67864c]">final shipment.</em>
                 </h1>
-                <p className="mt-5 max-w-xl text-sm sm:text-base leading-relaxed text-[#52615a]">Your apparel development and sourcing partner for fashion brands, retailers, importers and wholesalers across the UK, USA, Ireland, Europe, Japan and South Korea. Commercial design, transparent costing and production coordination from Dublin and Dhaka.</p>
+                <p className="mt-5 max-w-xl text-sm sm:text-base leading-relaxed text-[#52615a]">Our Dublin and Dhaka teams help you choose fabrics, compare costs and coordinate production in Bangladesh. Share a design or a product idea to get started.</p>
                 <div className="mt-6 flex flex-wrap gap-2.5">
                   <button
                     type="button"
@@ -544,17 +544,17 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </div>
 
         {/* ABOUT US */}
-        <section id="about" className="py-20 sm:py-24">
+        <section id="about" className="scroll-mt-20 py-20 sm:py-24">
           <div className="mx-auto grid w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))] grid-cols-1 items-start gap-10 lg:grid-cols-12">
             <div className="lg:col-span-5 pt-2">
               <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#6f874d]">
                 About Arina Global Sourcing
               </p>
               <blockquote className="font-serif text-3xl sm:text-[34px] leading-[1.15] text-[#163b30]">
-                Thoughtful garment sourcing starts with a clear brief.
+                What do you want to make, and when do you need it?
               </blockquote>
               <span className="mt-6 inline-block rounded-full border border-[#c0cabb] px-3.5 py-2 text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#163b30]">
-                Apparel buying-house support · Dublin & Dhaka
+                Dublin &amp; Dhaka
               </span>
               <div className="mt-6 space-y-2 text-xs text-[#58675f]">
                 {PUBLIC_OFFICES.map(office => <address key={office.city} className="flex items-start gap-2 not-italic"><Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#163b30]" /><span><strong className="block text-[#163b30]">{office.name}</strong>{office.address}</span></address>)}
@@ -564,14 +564,14 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
 
             <div className="lg:col-span-7 rounded-[20px] bg-[#e8ede3] p-7 sm:p-10 space-y-4">
               <h3 className="font-serif text-3xl sm:text-[36px] leading-[1.1] text-[#17231f]">
-                Your apparel sourcing partner.
+                One sourcing team in Ireland and Bangladesh.
               </h3>
               <p className="text-sm leading-relaxed text-[#58675f]">
                 We coordinate apparel product development, sourcing, merchandising, and production
                 follow-up so buying teams can make informed decisions at each stage.
               </p>
               <h4 className="pt-2 font-serif text-2xl sm:text-[30px] leading-[1.12] text-[#17231f]">
-                From product idea to production, keep every decision in view.
+                See how fabric, fit and timing affect your order.
               </h4>
               <p className="text-sm leading-relaxed text-[#58675f]">
                 Arina Global Sourcing Co. helps apparel brands and retailers coordinate the details
@@ -601,7 +601,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
 
         {/* PRODUCTS & LOOKBOOK SECTION */}
-        <section id="products" className="bg-[#163b30] py-20 sm:py-24 text-white">
+        <section id="products" className="scroll-mt-20 bg-[#163b30] py-20 sm:py-24 text-white">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
             <div className="mb-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
               <div className="max-w-2xl">
@@ -609,12 +609,12 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   Apparel product categories
                 </p>
                 <h2 className="font-serif text-[clamp(34px,5vw,56px)] font-normal leading-[1.04] tracking-[-0.03em]">
-                  Product development for the way people wear.
+                  Find the right styles and fabrics for your collection.
                 </h2>
                 <p className="mt-3 text-[15px] text-[#c5d1c9]">
-                  Explore apparel sourcing and product development across jersey, knitwear, light
-                  woven styles, outerwear, tailoring, gymwear, denim, caps, towels, bedsheets and handicrafts. Select any category to
-                  inspect specs, swatches, and sample lookbooks.
+                  Choose a category to compare fabrics, review garment specifications and browse sample collections.
+                  
+                  
                 </p>
               </div>
               <button
@@ -678,7 +678,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                         onClick={() => setSelectedCategory(category)}
                         className="text-xs font-bold text-[#c7ed45] hover:underline"
                       >
-                        Specs →
+                        View details →
                       </button>
                       <button
                         type="button"
@@ -700,18 +700,18 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
 
         {/* SERVICES */}
-        <section id="services" className="py-20 sm:py-24">
+        <section id="services" className="scroll-mt-20 py-20 sm:py-24">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
             <div className="mb-10 max-w-2xl">
               <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#6f874d]">
                 Apparel sourcing services
               </p>
               <h2 className="font-serif text-[clamp(34px,5vw,56px)] font-normal leading-[1.04] tracking-[-0.03em] text-[#17231f]">
-                Support for every step from product brief to shipment.
+                From sample approval to shipment, know what comes next.
               </h2>
               <p className="mt-3 text-[15px] text-[#65736c]">
-                Buying-house services for apparel brands include product development, garment
-                merchandising, costing, supplier coordination, and production follow-up.
+                We help you develop samples, compare costs and select suppliers. Once you place an order,
+                our team tracks production and keeps you informed about delivery dates.
               </p>
             </div>
 
@@ -747,14 +747,14 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
 
         {/* SUSTAINABILITY & COMPLIANCE */}
-        <section id="sustainability" className="bg-[#e9eee5] py-20 sm:py-24">
+        <section id="sustainability" className="scroll-mt-20 bg-[#e9eee5] py-20 sm:py-24">
           <div className="mx-auto grid w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))] grid-cols-1 items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#6f874d]">
                 Sustainable apparel sourcing
               </p>
               <h2 className="font-serif text-[clamp(36px,4.8vw,58px)] font-normal leading-[1.04] tracking-[-0.03em] text-[#17231f]">
-                Responsible product decisions start with clear questions.
+                Set your material and compliance requirements early.
               </h2>
               <div className="mt-6 flex flex-wrap gap-2">
                 {company.certifications.map((cert) => (
@@ -799,7 +799,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
 
         {/* GARMENTFLOW AI MERCHANDISING PORTAL SHOWCASE */}
-        <section id="merchandising-ai" className="py-20 sm:py-24">
+        <section id="merchandising-ai" className="scroll-mt-20 py-20 sm:py-24">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
             <div className="grid grid-cols-1 items-center gap-8 rounded-[22px] bg-[#e6ece3] p-6 sm:p-12 lg:grid-cols-12">
               <div className="lg:col-span-6 space-y-4">
@@ -807,7 +807,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   Apparel merchandising AI workspace
                 </p>
                 <h2 className="font-serif text-[clamp(32px,4.5vw,52px)] font-normal leading-[1.05] text-[#17231f]">
-                  A digital workspace for garment merchandising.
+                  Track fabric use, costs and production dates in one place.
                 </h2>
                 <p className="text-sm leading-relaxed text-[#5e6b63]">
                   <strong>GarmentFlow AI</strong> is our live apparel merchandising application for
@@ -905,22 +905,22 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
         </section>
 
         {/* CONTACT & INTERACTIVE SOURCING BRIEF SECTION */}
-        <section id="contact" className="bg-[#163b30] py-20 sm:py-24 text-white">
+        <section id="contact" className="scroll-mt-20 bg-[#163b30] py-20 sm:py-24 text-white">
           <div className="mx-auto w-[min(1200px,calc(100%-32px))] sm:w-[min(1200px,calc(100%-48px))]">
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
               {/* Left Column: Brief Context, Coordinates & Recent Briefs */}
               <div className="lg:col-span-5 space-y-6">
                 <div>
                   <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#c7ed45]">
-                    Contact &amp; Sourcing Brief
+                    Contact our sourcing team
                   </p>
                   <h2 className="font-serif text-[clamp(34px,4.5vw,52px)] font-normal leading-[1.05]">
-                    Discuss your apparel sourcing brief.
+                    What are you planning for your next collection?
                   </h2>
                   <p className="mt-3 text-sm leading-relaxed text-[#c4d1c9]">
-                    Share your product category, target market, quantity tier, or development
-                    stage. Our Dhaka merchandising team reviews briefs directly and responds with
-                    fabric options, lead-time guidance, and initial FOB estimates.
+                    Tell us what you want to make, how many pieces you need and when you need them.
+                    Our Dhaka team can suggest fabrics, estimate production time and provide an initial
+                    price per piece on a free on board (FOB) basis.
                   </p>
                 </div>
 
@@ -981,14 +981,14 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#dce3db] pb-4">
                     <div>
                       <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#668046]">
-                        Direct Factory &amp; Buying-House Brief
+                        Quotes, samples &amp; factory sourcing
                       </span>
                       <h3 className="mt-0.5 font-serif text-2xl text-[#163b30]">
-                        Submit an apparel sourcing inquiry
+                        Send your sourcing request
                       </h3>
                     </div>
                     <span className="rounded-full bg-[#e8ede3] px-3 py-1 text-[10px] font-bold text-[#163b30]">
-                      24–48h Desk Response
+                      We aim to reply within 24–48 hours
                     </span>
                   </div>
 
@@ -1282,7 +1282,7 @@ export const ArinaPublicWebsite: React.FC<ArinaPublicWebsiteProps> = ({
       </main>
 
       <section aria-label="International markets" className="bg-[#e8ede3] px-5 py-9">
-        <div className="mx-auto max-w-[1200px]"><h2 className="font-serif text-2xl text-[#163b30]">Sourcing for international fashion markets</h2><p className="mt-2 text-sm text-[#52615a]">Explore how our Dublin and Dhaka teams can support your next collection.</p><nav className="mt-4 flex flex-wrap gap-2"><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/uk.html">United Kingdom</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/usa.html">United States</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/eu.html">European Union</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/ireland.html">Ireland</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/japan.html">Japan</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/south-korea.html">South Korea</a></nav></div>
+        <div className="mx-auto max-w-[1200px]"><h2 className="font-serif text-2xl text-[#163b30]">Where will you sell your collection?</h2><p className="mt-2 text-sm text-[#52615a]">Choose your market for sourcing guidance and ways to reach our team.</p><nav className="mt-4 flex flex-wrap gap-2"><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/uk.html">United Kingdom</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/usa.html">United States</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/eu.html">European Union</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/ireland.html">Ireland</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/japan.html">Japan</a><a className="rounded-full border border-[#aebbb1] bg-white px-4 py-2 text-xs font-bold text-[#163b30] hover:bg-[#dce6d7]" href="/markets/south-korea.html">South Korea</a></nav></div>
       </section>
       {/* FOOTER */}
       <PublicSocialLinks />

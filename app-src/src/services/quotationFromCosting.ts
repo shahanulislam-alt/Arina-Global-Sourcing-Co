@@ -1,0 +1,42 @@
+import type { Buyer, BuyerQuotation } from '../types';
+
+export function buyerAmounts(fob: number, quantity: number) {
+  // Use the same two decimals as the displayed USD per piece, then extend in cents.
+  const fobUnitPrice = Number(fob.toFixed(2));
+  const cents = Math.round(fobUnitPrice * 100);
+  return { fobUnitPrice, totalUSD: cents * quantity / 100 };
+}
+
+export function quotationFromCosting(input: {
+  styleNumber: string; buyerName: string; description: string; fabric: string;
+  quantity: number; fob: number; consumption: number; unit: 'kg' | 'yards';
+  buyers: Buyer[]; companyName: string; companyAddress: string;
+}, now = new Date()): BuyerQuotation {
+  const { quantity, consumption, unit } = input;
+  const styleNumber = input.styleNumber.trim(), buyerName = input.buyerName.trim();
+  const { fobUnitPrice, totalUSD } = buyerAmounts(input.fob, quantity);
+  if (!styleNumber || !buyerName) throw new Error('Enter the buyer and style number before generating a quotation.');
+  if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isFinite(totalUSD) ||
+      fobUnitPrice <= 0 || !Number.isFinite(consumption) || consumption <= 0)
+    throw new Error('Check the quantity, fabric consumption and FOB price. Each must be positive.');
+  const matches = input.buyers.filter(b => !b.isDemo && !b.isArchived &&
+    b.name.trim().toLowerCase() === buyerName.toLowerCase());
+  const buyer = matches.length === 1 ? matches[0] : undefined;
+  const ref = crypto.randomUUID();
+  const date = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Dhaka' }).format(now);
+  const expiry = new Date(date + 'T00:00:00Z');
+  expiry.setUTCDate(expiry.getUTCDate() + 30);
+  return {
+    id: 'quote-' + ref, quotationNumber: 'QT-' + date.replace(/-/g,'') + '-' + ref.slice(0,8).toUpperCase(),
+    date, validUntil: expiry.toISOString().slice(0,10),
+    buyerName, buyerContact: buyer?.contactPerson || '', buyerAddress: buyer?.officeAddress || buyer?.headquarters || '',
+    companyName: input.companyName, companyAddress: input.companyAddress,
+    paymentTerms: buyer?.paymentTerms || 'To be confirmed', incoTerms: 'FOB Chittagong',
+    shipmentPort: 'Chittagong, Bangladesh', moq: quantity,
+    styles: [{styleNumber, description: input.description.trim() || styleNumber,
+      fabric: [input.fabric.trim(), consumption + ' ' + unit + '/pc gross'].filter(Boolean).join(' · '),
+      quantity, fobUnitPrice, totalUSD}],
+    totalAmountUSD: totalUSD, status:'Pending',
+    specialNotes:'Order value is based on the quoted USD price per piece. Minimum quantity and delivery schedule subject to confirmation.'
+  };
+}

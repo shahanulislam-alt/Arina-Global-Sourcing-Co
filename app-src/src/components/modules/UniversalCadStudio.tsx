@@ -84,10 +84,14 @@ interface UniversalCadStudioProps {
 
 type StudioTab = 'vision' | 'measurements' | 'fabrics' | 'patterns' | 'markers' | 'report';
 
+// Retain these customer controls in the graded chart without inventing CAD inputs.
+const isSpecDetail = (label: string) =>
+  /^(across front|across back|collar point|top button position|button spacing|cream stripe width|stripe inset|hem turnback)$/i.test(label.trim());
+
 const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: string }> = [
   { value: 'halfChestMm', label: '1/2 Chest / Bust Width' },
   { value: 'bodyLengthHpsMm', label: 'Body Length (HPS)' },
-  { value: 'backLengthCbMm', label: 'Back Length (CB)' },
+  { value: 'backLengthCbMm', label: 'Back Length' },
   { value: 'acrossShoulderMm', label: 'Across Shoulder' },
   { value: 'armholeStraightMm', label: 'Armhole Straight' },
   { value: 'sleeveLengthMm', label: 'Sleeve Length' },
@@ -113,6 +117,12 @@ const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: str
   { value: 'placketLengthMm', label: 'Placket Length' },
   { value: 'waistbandHeightMm', label: 'Waistband Height' },
   { value: 'cuffHeightMm', label: 'Cuff Height' },
+  { value: 'shoulderSlopeMm', label: 'Shoulder Slope' },
+  { value: 'bicepWidthMm', label: 'Bicep Width' },
+  { value: 'outseamMm', label: 'Outseam' },
+  { value: 'pocketWidthMm', label: 'Pocket Width' },
+  { value: 'pocketHeightMm', label: 'Pocket Height' },
+  { value: 'placketWidthMm', label: 'Placket Width' },
   { value: 'unmapped', label: 'Unmapped (Preserve Only)' },
 ];
 
@@ -1205,18 +1215,19 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     <td className="p-2">
                       <input
                         type="text"
+                        title={row.measurementMethod}
                         value={row.description}
                         onChange={(e) => {
                           const desc = e.target.value;
                           const remapped = mapDescriptionToCanonicalParam(desc);
-                          setExtraction((prev) => ({
-                            ...prev,
-                            rows: prev.rows.map((r) =>
-                              r.id === row.id
-                                ? { ...r, description: desc, mappedParam: remapped.param, mappingConfidence: remapped.confidence }
-                                : r
-                            ),
-                          }));
+                          setExtraction((prev) => {
+                            const rows = prev.rows.map(r => r.id === row.id
+                              ? { ...r, description: desc, mappedParam: remapped.param, mappingConfidence: remapped.confidence, isVerified: false }
+                              : r);
+                            return { ...prev, rows, missingCriticalParams: validateCriticalMeasurements(
+                              rows, prev.baseSize, activeTemplate.criticalMeasurements
+                            ) };
+                          });
                         }}
                         className="w-full rounded border border-slate-200 px-1.5 py-0.5"
                       />
@@ -1242,13 +1253,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                           });
                         }}
                         className={`w-full rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                          row.mappedParam === 'unmapped'
+                          row.mappedParam === 'unmapped' && !isSpecDetail(row.description)
                             ? 'border-amber-300 bg-amber-50 text-amber-900'
                             : 'border-slate-200 bg-white text-slate-800'
                         }`}
                       >
                         {CANONICAL_PARAM_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          <option key={opt.value} value={opt.value}>{opt.value === 'unmapped' && isSpecDetail(row.description)
+                            ? 'Spec only · ' + row.description : opt.label}</option>
                         ))}
                       </select>
                     </td>

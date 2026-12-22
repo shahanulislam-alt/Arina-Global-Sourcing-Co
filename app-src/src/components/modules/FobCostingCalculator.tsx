@@ -1,3 +1,4 @@
+import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import React, { useState, useEffect } from 'react';
 import {
   DollarSign,
@@ -30,7 +31,7 @@ import {
 } from '../../services/styleConsumptionRegistry';
 
 interface FobCostingCalculatorProps {
-  onNavigate?: (module: NavigationModule) => void;
+  onNavigate?: (module: NavigationModule, quoteId: string) => void;
 }
 
 export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNavigate }) => {
@@ -65,11 +66,16 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [savedConsumptionList, setSavedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
     listStyleConsumptionRecords()
   );
+  const [description,setDescription] = useState('Basic Crew-Neck T-Shirt');
+  const [fabric,setFabric] = useState('');
+  const [quoteError,setQuoteError] = useState('');
   const [matchedConsumption, setMatchedConsumption] = useState<StyleConsumptionRecord | null>(null);
 
   const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
     setStyleNumber(rec.styleNumber);
-    if (rec.buyerName) setBuyerName(rec.buyerName);
+    setBuyerName(rec.buyerName || '');
+    setDescription(rec.styleName || rec.productCategory || '');
+    setFabric(rec.fabricName || '');
     setCadUnit(rec.cadUnit);
     if (rec.grossConsumptionPerPc > 0) {
       setCadConsumptionPerPc(rec.grossConsumptionPerPc);
@@ -106,7 +112,9 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
           return;
         }
         if (parsed.styleNumber) setStyleNumber(parsed.styleNumber);
-        if (parsed.buyerName) setBuyerName(parsed.buyerName);
+        setBuyerName(parsed.buyerName || '');
+        setDescription(parsed.styleName || parsed.productCategory || '');
+        setFabric(parsed.fabricType || '');
         if (parsed.cadUnit === 'kg' || parsed.cadUnit === 'yards') setCadUnit(parsed.cadUnit);
         if (parsed.cadConsumptionPerPc && parsed.cadConsumptionPerPc > 0) {
           setCadConsumptionPerPc(parsed.cadConsumptionPerPc);
@@ -133,6 +141,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       applyConsumptionRecord(match);
     } else {
       setMatchedConsumption(null);
+      setDescription(''); setFabric(''); setBuyerName('');
     }
   };
 
@@ -156,7 +165,25 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const calculatedFOBPerDoz = calculatedFOBPerPc * 12;
 
   // Order Totals
-  const totalOrderValueUSD = calculatedFOBPerPc * orderQty;
+  const {totalUSD: totalOrderValueUSD} = buyerAmounts(calculatedFOBPerPc,orderQty);
+  const generateQuotation = () => {
+    setQuoteError('');
+    try {
+      const company = storageService.getCompanyProfile();
+      const quote = quotationFromCosting({
+        styleNumber, buyerName, description, fabric, quantity:orderQty, fob:calculatedFOBPerPc,
+        consumption:cadConsumptionPerPc, unit:cadUnit, buyers:storageService.getBuyers(),
+        companyName:company.companyName, companyAddress:company.officeAddress || company.factoryAddress,
+      });
+      storageService.saveQuotation(quote);
+      if (!storageService.getQuotations().some(q => q.id === quote.id)) {
+        throw new Error('Could not save this draft. Check browser storage and try again.');
+      }
+      onNavigate?.('quotation-generator', quote.id);
+    } catch (err) {
+      setQuoteError(err instanceof Error ? err.message : 'Could not prepare the quotation.');
+    }
+  };
   const totalFabricRequired = cadConsumptionPerPc * orderQty;
 
   // Percentage Distribution
@@ -179,6 +206,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const handleSelectCadPreset = (presetKey: string) => {
     setIsManualMakingOverride(false);
     setMatchedConsumption(null);
+    setDescription(''); setFabric('');
     if (presetKey === 'knit_tee') {
       setStyleNumber('GF-2026-TS08');
       setBuyerName('H&M Hennes & Mauritz GBC');
@@ -918,9 +946,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               <div className="flex justify-between text-slate-300 border-t border-white/10 pt-2 text-sm">
                 <span className="font-bold text-white">Total Purchase Order Value:</span>
                 <span className="font-mono font-bold text-teal-300">
-                  ${totalOrderValueUSD.toLocaleString(undefined, { maximumFractionDigits: 0 })} USD
+                  ${totalOrderValueUSD.toLocaleString("en-US", { maximumFractionDigits: 2 })} USD
                 </span>
               </div>
+              <div className="text-slate-300">Buyer total uses the rounded unit price. Before rounding: ${(calculatedFOBPerPc * orderQty).toLocaleString('en-US',{maximumFractionDigits:2})}</div>
               <div className="flex justify-between text-slate-300"><span>Requested quote uplift (5%):</span><span className="font-mono font-bold text-teal-300">{currency} {(totalCostPerPc * upliftPct / 100 * orderQty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span></div>
             </div>
           </div>
@@ -1019,10 +1048,16 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               Commercial Next Step:
             </span>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Transfer this FOB costing calculation directly into a formatted Buyer Quotation letter with payment terms, MOQ, and validity dates.
+              Review these details before creating a draft at the current FOB price per piece.
             </p>
+            <div className="grid gap-2 text-xs text-slate-700">
+              <label>Buyer name<input className="block w-full border rounded p-2" value={buyerName} onChange={e=>setBuyerName(e.target.value)} /></label>
+              <label>Style description<input className="block w-full border rounded p-2" value={description} onChange={e=>setDescription(e.target.value)} /></label>
+              <label>Fabric specification<input className="block w-full border rounded p-2" value={fabric} onChange={e=>setFabric(e.target.value)} /></label>
+              {quoteError && <p role="alert" className="text-red-700">{quoteError}</p>}
+            </div>
             <button
-              onClick={() => onNavigate?.('quotation-generator')}
+              onClick={generateQuotation}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs transition-colors"
             >
               <FileSpreadsheet className="h-4 w-4" />

@@ -298,6 +298,7 @@ export type CanonicalGeometryParam =
   | 'unmapped';
 
 export interface ExtractedPomRow {
+  measurementMethod?: string;
   id: string;
   code: string;
   description: string;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractMeasurementChartFromText, validateCriticalMeasurements } from '../src/services/cad/measurementExtractor.ts';
+import { repairCustomerChart, extractMeasurementChartFromText, validateCriticalMeasurements } from '../src/services/cad/measurementExtractor.ts';
 import { resolveGeometryParamsMm } from '../src/services/cad/parametricBlockEngine.ts';
 
 test('graded polo keeps flat widths, seam length and construction details distinct', () => {
@@ -18,7 +18,7 @@ test('graded polo keeps flat widths, seam length and construction details distin
   ].join('\n'));
   assert.equal(chart.baseSize,'M');
   assert.equal(chart.rows.length,9);
-  assert.equal(chart.rows[8].mappedParam,'unmapped');
+  assert.equal(chart.rows[8].mappedParam,'collarPointMm');
   for (const size of chart.sizeColumns) {
     const critical = ['collarLengthMm'];
     assert.equal(validateCriticalMeasurements(chart.rows,size,critical).length,0);
@@ -27,4 +27,28 @@ test('graded polo keeps flat widths, seam length and construction details distin
   const g = resolveGeometryParamsMm(chart,{defaultPomsCm:[]},'M','Menswear');
   assert.deepEqual([g.halfChestMm,g.bottomHemWidthMm,g.backHpsMm,g.bicepWidthMm,g.sleeveOpeningMm,g.flatHalfOpening,g.cuffHeightMm,g.collarLengthMm,g.collarHeightMm],
     [520,510,710,370,155,true,28,420,70]);
+});
+
+test('restore automatic POM mappings while preserving grades and explicit manual choices',()=>{
+  const chart=extractMeasurementChartFromText([
+    'ID,Point of measure,S,M,L,Tol. ±,How to measure',
+    'A,Across front,36,38,40,1,15 cm below HPS',
+    'B,Across back,38,40,42,1,15 cm below HPS',
+    'C,Collar seam length,40,42,44,0.5,Along join',
+    'D,Half hem,48,51,54,1,Flat',
+    'E,Button spacing,7,7,7,0.2,Flat'
+  ].join('\n'));
+  const g=resolveGeometryParamsMm(chart,{defaultPomsCm:[]},'M','Menswear');
+  assert.deepEqual(g.acrossFront,{width:380,depth:150});
+  assert.deepEqual(g.acrossBack,{width:400,depth:150});
+  chart.rows[2].mappedParam='unmapped';
+  chart.rows[3].mappedParam='halfChestMm';
+  chart.rows[4].mappingConfidence=1;
+  chart.rows[4].mappedParam='unmapped';
+  const repaired=repairCustomerChart(chart,['collarLengthMm']);
+  assert.equal(repaired.changed,2);
+  assert.deepEqual(repaired.chart.missingCriticalParams,[]);
+  assert.equal(repaired.chart.rows[3].mappedParam,'bottomHemWidthMm');
+  assert.equal(repaired.chart.rows[4].mappedParam,'unmapped');
+  assert.deepEqual(repaired.chart.rows.map(r=>r.valuesBySize),chart.rows.map(r=>r.valuesBySize));
 });

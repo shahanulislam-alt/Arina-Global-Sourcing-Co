@@ -55,6 +55,7 @@ import {
   SEWFORMER_LICENSE_AUDIT,
 } from '../../services/cad/garmentVisionAnalyzer';
 import {
+  repairCustomerChart,
   extractMeasurementChartFile,
   extractMeasurementChartFromText,
   inferSizeDomainAndDepartment,
@@ -83,10 +84,6 @@ interface UniversalCadStudioProps {
 }
 
 type StudioTab = 'vision' | 'measurements' | 'fabrics' | 'patterns' | 'markers' | 'report';
-
-// Retain these customer controls in the graded chart without inventing CAD inputs.
-const isSpecDetail = (label: string) =>
-  /^(across front|across back|collar point|top button position|button spacing|cream stripe width|stripe inset|hem turnback)$/i.test(label.trim());
 
 const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: string }> = [
   { value: 'halfChestMm', label: '1/2 Chest / Bust Width' },
@@ -123,6 +120,14 @@ const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: str
   { value: 'pocketWidthMm', label: 'Pocket Width' },
   { value: 'pocketHeightMm', label: 'Pocket Height' },
   { value: 'placketWidthMm', label: 'Placket Width' },
+  { value: 'acrossFrontMm', label: 'Across front' },
+  { value: 'acrossBackMm', label: 'Across back' },
+  { value: 'collarPointMm', label: 'Collar point (QC)' },
+  { value: 'topButtonPositionMm', label: 'Top button position (QC)' },
+  { value: 'buttonSpacingMm', label: 'Button spacing (QC)' },
+  { value: 'stripeWidthMm', label: 'Cream stripe width (QC)' },
+  { value: 'stripeInsetMm', label: 'Stripe inset (QC)' },
+  { value: 'hemTurnbackMm', label: 'Hem turnback (QC)' },
   { value: 'unmapped', label: 'Unmapped (Preserve Only)' },
 ];
 
@@ -501,12 +506,21 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         setSeason(parsed.styleMeta.season);
         setTemplateId(parsed.styleMeta.templateId);
         setOrderQuantity(parsed.styleMeta.orderQuantity);
-        setExtraction(parsed.measurementExtraction);
+        const repaired = repairCustomerChart(parsed.measurementExtraction,findTemplateById(parsed.styleMeta.templateId).criticalMeasurements);
+        setExtraction(repaired.chart);
+        setActivePatternSizeView(repaired.chart.baseSize);
         setFabrics(parsed.fabrics);
         setSizeRatios(parsed.sizeRatios);
         setPiecePlan(parsed.piecePlan ?? {assignments:{},extras:[]});
         setManualAdjustments([]);
-        setPipelineResult(parsed);
+        if (repaired.changed || repaired.chart.missingCriticalParams.length) {
+          setPipelineResult(null);
+          setConstructionConfirmed(false);
+          setActiveTab('measurements');
+          setNotice(`Rechecked ${repaired.chart.rows.length} measurements. Updated ${repaired.changed} mappings. Review before regenerating CAD.`);
+          return;
+        }
+        setPipelineResult({...parsed,measurementExtraction:repaired.chart});
         setNotice(`Restored JSON project backup for ${parsed.styleMeta.styleNumber}.`);
       }
     } catch {
@@ -630,8 +644,16 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               value={filteredTemplates.some(t=>t.id===templateId)?templateId:''}
               onChange={(e) => {
                 if(!e.target.value) return;
-                if(!extraction.sourceFileName.endsWith('_Standard_Spec.xlsx') && !window.confirm('Replace the imported measurement chart and fabric assignments with this block?')) return;
-                handleSelectTemplate(e.target.value);
+                const imported = !extraction.sourceFileName.endsWith('_Standard_Spec.xlsx');
+                if(imported && !window.confirm('Keep customer measurements and load the selected block’s fabric defaults?')) return;
+                const tpl = findTemplateById(e.target.value);
+                handleSelectTemplate(tpl.id);
+                if (imported) {
+                  setExtraction(repairCustomerChart(extraction,tpl.criticalMeasurements).chart);
+                  setSizeRatios(sizeRatios);
+                  setActivePatternSizeView(extraction.baseSize);
+                  setNotice('Customer chart retained. Review measurements and fabric assignments for '+tpl.name+'.');
+                }
               }}
               className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-900"
             >
@@ -1155,6 +1177,18 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50 p-3 text-xs text-teal-950">
+            <div>
+              <strong>{extraction.rows.filter(r=>r.mappedParam !== 'unmapped').length} of {extraction.rows.length} points recognized · Base {extraction.baseSize}</strong>
+              <p>QC points retain customer specifications for inspection. Review unchecked rows before cutting.</p>
+            </div>
+            <button type="button" className="rounded bg-teal-800 px-3 py-2 font-bold text-white" onClick={()=>{
+              const result = repairCustomerChart(extraction,activeTemplate.criticalMeasurements);
+              setExtraction(result.chart);
+              setConstructionConfirmed(false);
+              setNotice(`Rechecked ${result.chart.rows.length} points. Updated ${result.changed} mappings. Customer values and manual mappings retained.`);
+            }}>Recheck customer chart</button>
+          </div>
           {/* Missing Critical Measurements Warning */}
           {extraction.missingCriticalParams.length > 0 && (
             <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-rose-900 space-y-1">
@@ -1253,14 +1287,13 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                           });
                         }}
                         className={`w-full rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                          row.mappedParam === 'unmapped' && !isSpecDetail(row.description)
+                          row.mappedParam === 'unmapped'
                             ? 'border-amber-300 bg-amber-50 text-amber-900'
                             : 'border-slate-200 bg-white text-slate-800'
                         }`}
                       >
                         {CANONICAL_PARAM_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.value === 'unmapped' && isSpecDetail(row.description)
-                            ? 'Spec only · ' + row.description : opt.label}</option>
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
                         ))}
                       </select>
                     </td>

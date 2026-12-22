@@ -1,19 +1,19 @@
 import React, { useState } from 'react';
 import { Printer, Download, Mail, Send, CheckCircle2, ShieldCheck, Building2 } from 'lucide-react';
 import { BuyerQuotation } from '../../types';
-import { DEMO_QUOTATIONS, DEMO_COMPANY } from '../../data/mockData';
+
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
 
-export const BuyerQuotationGenerator: React.FC = () => {
-  const [quotation, setQuotation] = useState<BuyerQuotation>(() => {
+export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) => {
+  const [quotation, setQuotation] = useState<BuyerQuotation | undefined>(() => {
     const list = storageService.getQuotations();
-    return list[0] || DEMO_QUOTATIONS[0];
+    return quoteId ? list.find(q=>q.id===quoteId) : list[0];
   });
 
-  const [company] = useState(DEMO_COMPANY);
+
   const [isPrinting, setIsPrinting] = useState(false);
-  const [isSent, setIsSent] = useState(false);
+  const [isSent, setIsSent] = useState(quotation?.status === 'Sent');
 
   if (!quotation) return (
     <section className="rounded-xl border bg-white p-6">
@@ -43,7 +43,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
             <DemoBadge label="COMMERCIAL PROPOSAL" />
           </div>
           <p className="text-xs text-slate-500">
-            Exportable pro-forma quotation with Incoterms 2020 FOB terms, BGMEA registration, and authorized sign-off.
+            Review buyer details, terms and the per-piece price before exporting.
           </p>
         </div>
 
@@ -62,7 +62,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 transition-colors shadow-xs disabled:opacity-50"
           >
             {isSent ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Send className="h-3.5 w-3.5" />}
-            <span>{isSent ? 'Dispatched to Buyer' : 'Send to Buyer'}</span>
+            <span>{isSent ? 'Marked as sent' : 'Mark as sent'}</span>
           </button>
         </div>
       </div>
@@ -76,11 +76,9 @@ export const BuyerQuotationGenerator: React.FC = () => {
               <Building2 className="h-5 w-5" />
               <span className="text-xs font-bold uppercase tracking-wider">Arina Global Sourcing Co.</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">{company.companyName}</h1>
-            <p className="text-xs text-slate-500 max-w-md mt-1">{company.factoryAddress}</p>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">
-              BGMEA #{company.bgmeaMemberId} · BKMEA #{company.bkmeaMemberId} · Dhaka, Bangladesh
-            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">{quotation.companyName}</h1>
+            <p className="text-xs text-slate-500 max-w-md mt-1">{quotation.companyAddress}</p>
+
           </div>
 
           <div className="text-right space-y-1">
@@ -123,7 +121,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
               <span className="font-semibold text-slate-900">{quotation.paymentTerms}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Order MOQ:</span>
+              <span className="text-slate-400">{quotation.id.startsWith('quote-') ? 'Order quantity:' : 'Order MOQ:'}</span>
               <span className="font-semibold text-slate-900 font-mono">{quotation.moq.toLocaleString()} pcs / style</span>
             </div>
           </div>
@@ -137,7 +135,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
                 <th className="py-3 px-3 font-semibold">Style Reference</th>
                 <th className="py-3 px-3 font-semibold">Description & Fabric Spec</th>
                 <th className="py-3 px-3 font-semibold text-right">Order Qty</th>
-                <th className="py-3 px-3 font-semibold text-right">FOB Price (USD)</th>
+                <th className="py-3 px-3 font-semibold text-right">FOB (USD/pc)</th>
                 <th className="py-3 px-3 font-semibold text-right">Amount (USD)</th>
               </tr>
             </thead>
@@ -182,12 +180,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
             Commercial & Quality Conditions:
           </span>
           <p>{quotation.specialNotes}</p>
-          <p className="text-[11px] text-slate-500">
-            • Yarn & fabric booking initiated immediately upon receipt of confirmed L/C copy or 30% advance T/T.
-          </p>
-          <p className="text-[11px] text-slate-500">
-            • Factory holds Oeko-Tex Standard 100 Class 1, GOTS Organic, and WRAP Gold social compliance certificates.
-          </p>
+
         </div>
 
         {/* Signatures Lockup */}
@@ -195,10 +188,10 @@ export const BuyerQuotationGenerator: React.FC = () => {
           <div className="space-y-12">
             <div className="space-y-1">
               <div className="h-10 border-b border-slate-300 w-48 font-serif italic text-slate-600 text-sm pt-4">
-                Nusrat Jahan
+                
               </div>
-              <span className="font-bold text-slate-900 block">Nusrat Jahan</span>
-              <span className="text-slate-500 block">Head of Merchandising & Costing</span>
+              <span className="font-bold text-slate-900 block"></span>
+              <span className="text-slate-500 block">Authorized signatory</span>
               <span className="text-[10px] text-slate-400 font-mono">Arina Global Sourcing Co.</span>
             </div>
           </div>
@@ -209,7 +202,7 @@ export const BuyerQuotationGenerator: React.FC = () => {
                 [ Buyer Signature & Seal ]
               </div>
               <span className="font-bold text-slate-900 block">{quotation.buyerContact}</span>
-              <span className="text-slate-500 block">Authorized Sourcing Director</span>
+              <span className="text-slate-500 block">Buyer representative</span>
               <span className="text-[10px] text-slate-400 font-mono">{quotation.buyerName}</span>
             </div>
           </div>

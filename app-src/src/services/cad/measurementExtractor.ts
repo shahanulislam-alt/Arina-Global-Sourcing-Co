@@ -83,6 +83,21 @@ export function mapDescriptionToCanonicalParam(description: string): {
   const primary = description.replace(/\([^)]*\)/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
   const d = primary || description.toLowerCase();
 
+  // Resolve the named part before generic terms (for example, bottom rib).
+  const part = d.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(?:half |1\/2 )?(?:bottom )?hem(?: width| opening)?$/.test(part)) {
+    return { param: 'bottomHemWidthMm', confidence: 0.96 };
+  }
+  if (/^(?:flat knit |rib )?collar (?:seam|joining seam|attachment seam|join) length$/.test(part)) {
+    return { param: 'collarLengthMm', confidence: 0.96 };
+  }
+  if (/^(?:flat knit |rib )?collar (?:rib )?depth$/.test(part)) {
+    return { param: 'collarHeightMm', confidence: 0.95 };
+  }
+  if (/^(?:sleeve |rib )?cuff (?:rib )?depth$/.test(part)) {
+    return { param: 'cuffHeightMm', confidence: 0.95 };
+  }
+
   if ((d.includes('chest') || d.includes('bust')) && !d.includes('pocket')) {
     return { param: 'halfChestMm', confidence: 0.96 };
   }
@@ -92,6 +107,7 @@ export function mapDescriptionToCanonicalParam(description: string): {
   if (d.includes('skirt length')) {
     return { param: 'skirtLengthMm', confidence: 0.93 };
   }
+  if (/^back length\b/.test(d)) return { param: 'backLengthCbMm', confidence: 0.93 };
   if ((d.includes('body length') || d.includes('hps') || d.includes('front length')) && !d.includes('sleeve')) {
     return { param: 'bodyLengthHpsMm', confidence: 0.95 };
   }
@@ -284,6 +300,7 @@ export function extractRowsFromTabularGrid(params: {
     let codeCol = -1;
     let descCol = -1;
     let tolCol = -1;
+    let methodCol = -1;
     const sizeCols: Array<{ index: number; label: string }> = [];
 
     // Locate metadata unit override if present
@@ -312,6 +329,7 @@ export function extractRowsFromTabularGrid(params: {
 
       if ((hasPomOrDesc && sizeMatches.length >= 1) || sizeMatches.length >= 3) {
         headerIdx = r;
+        methodCol = lowerRow.findIndex(c => /^(how to measure|measurement method)$/.test(c));
         lowerRow.forEach((cell, cIdx) => {
           if (codeCol === -1 && (cell.includes('code') || cell === 'pom' || cell === 'ref' || cell === 'id')) {
             codeCol = cIdx;
@@ -386,6 +404,7 @@ export function extractRowsFromTabularGrid(params: {
 
       const tol = tolCol >= 0 ? parseToleranceCell(row[tolCol]) : { plus: 1.0, minus: 1.0 };
       const desc = rawDesc || rawCode;
+      const method = methodCol >= 0 ? row[methodCol]?.trim() : '';
       const mapping = mapDescriptionToCanonicalParam(
         /^half opening$/i.test(desc) && sizeCols.some(sc=>/^W\d+$/i.test(sc.label)) ? 'leg opening' : desc
       );
@@ -395,6 +414,7 @@ export function extractRowsFromTabularGrid(params: {
         id: `pom-${table.sourceName}-${r}-${allRows.length}`,
         code,
         description: desc,
+        ...(method ? { measurementMethod: method } : {}),
         unit: detectedUnit,
         tolerancePlus: tol.plus,
         toleranceMinus: tol.minus,

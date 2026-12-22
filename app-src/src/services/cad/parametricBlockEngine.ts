@@ -24,11 +24,14 @@ export interface ResolvedGeometryParamsMm {
   halfChestMm: number;
   bodyLengthHpsMm: number;
   backLengthCbMm: number;
+  backHpsMm?: number;
   acrossShoulderMm: number;
   shoulderSlopeMm: number;
   armholeStraightMm: number;
   sleeveLengthMm: number;
   bicepWidthMm: number;
+  // A flat half opening is already half the width of the unfolded sleeve.
+  flatHalfOpening?: boolean;
   sleeveOpeningMm: number;
   neckWidthMm: number;
   frontNeckDropMm: number;
@@ -182,9 +185,19 @@ export function resolveGeometryParamsMm(
     return fallbackMm;
   };
 
+  const explicitHalf = (param: CanonicalGeometryParam) => {
+    const row = extraction.rows.find(r => r.mappedParam === param);
+    return !!row && /^(?:half\b|1\s*\/\s*2\b|½)/i.test(row.description.trim()) &&
+      (Number(row.valuesBySize[size]) > 0 || Number(row.valuesBySize[extraction.baseSize]) > 0);
+  };
+
   const halfChestMm = findMm('halfChestMm', 540) + easeHalfChestMm;
   const bodyLengthHpsMm = findMm('bodyLengthHpsMm', findMm('backLengthCbMm',705)+15);
   const backLengthCbMm = findMm('backLengthCbMm', bodyLengthHpsMm - 15);
+  const backRow = extraction.rows.find(r => r.mappedParam === 'backLengthCbMm');
+  const backHpsMm = backRow && Number(backRow.valuesBySize[size]) > 0 &&
+    /\bHPS\b|high point shoulder/i.test(backRow.description + ' ' + (backRow.measurementMethod || ''))
+    ? backLengthCbMm : undefined;
   const acrossShoulderMm = findMm('acrossShoulderMm', Math.round(halfChestMm * 0.85));
   const armholeStraightMm = findMm('armholeStraightMm', Math.round(halfChestMm * 0.46));
   const sleeveLengthMm = findMm('sleeveLengthMm', 240);
@@ -206,11 +219,13 @@ export function resolveGeometryParamsMm(
     halfChestMm,
     bodyLengthHpsMm,
     backLengthCbMm,
+    backHpsMm,
     acrossShoulderMm,
     shoulderSlopeMm: findMm('shoulderSlopeMm', department === 'Babywear' ? 22 : 40),
     armholeStraightMm,
     sleeveLengthMm,
-    bicepWidthMm: findMm('bicepWidthMm', Math.round(armholeStraightMm * 1.52)),
+    bicepWidthMm: findMm('bicepWidthMm', Math.round(armholeStraightMm * 1.52)) * (explicitHalf('bicepWidthMm') ? 2 : 1),
+    flatHalfOpening: explicitHalf('sleeveOpeningMm'),
     sleeveOpeningMm: findMm('sleeveOpeningMm', sleeveLengthMm > 400 ? 125 : Math.round(armholeStraightMm * 0.74)),
     neckWidthMm,
     frontNeckDropMm,
@@ -462,8 +477,10 @@ function buildBlockGeometryMm(params: {
       ];
     } else {
       const cx = quarterChest + sa;
-      const dropTail = (template.geometryParent ?? template.id) === 'polo_pique' ? 25 : 0;
-      const totalH = bodyLen + dropTail + sa + hem;
+      const polo = (template.geometryParent ?? template.id) === 'polo_pique';
+      const specifiedBack = polo ? geom.backHpsMm : undefined;
+      const dropTail = polo && specifiedBack == null ? 25 : 0;
+      const totalH = (specifiedBack == null ? bodyLen : specifiedBack * lScale + dLen) + dropTail + sa + hem;
       const hemEdge = isDress ? quarterHem * 1.18 + sa : quarterHem + sa;
       rawPoints = [
         { x: cx, y: backDrop },
@@ -508,7 +525,7 @@ function buildBlockGeometryMm(params: {
     const slLen = geom.sleeveLengthMm * lScale + sa + hem + dLen;
     const halfBicep = (geom.bicepWidthMm * wScale) / 2 + sa + dWid / 2;
     const capH = Math.min(slLen * 0.65, Math.max(95, geom.armholeStraightMm * 0.56) * lScale);
-    const halfCuff = (geom.sleeveOpeningMm * wScale) / 2 + sa;
+    const halfCuff = (geom.sleeveOpeningMm * wScale) / (geom.flatHalfOpening ? 1 : 2) + sa;
     const isUnderSleeve = recipe.codeSuffix === 'US';
     const widthFactor = isUnderSleeve ? 0.65 : 1.0;
 

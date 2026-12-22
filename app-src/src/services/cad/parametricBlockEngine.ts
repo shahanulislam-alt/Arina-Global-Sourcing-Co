@@ -25,6 +25,8 @@ export interface ResolvedGeometryParamsMm {
   bodyLengthHpsMm: number;
   backLengthCbMm: number;
   backHpsMm?: number;
+  acrossFront?: {width:number; depth:number};
+  acrossBack?: {width:number; depth:number};
   acrossShoulderMm: number;
   shoulderSlopeMm: number;
   armholeStraightMm: number;
@@ -191,6 +193,16 @@ export function resolveGeometryParamsMm(
       (Number(row.valuesBySize[size]) > 0 || Number(row.valuesBySize[extraction.baseSize]) > 0);
   };
 
+  // Only use across widths when the chart gives an explicit vertical reference.
+  const acrossAtHps = (key:'acrossFrontMm'|'acrossBackMm') => {
+    const row = extraction.rows.find(r=>r.mappedParam===key);
+    const val = row?.valuesBySize[size];
+    if (!row || !val || val<=0 || isBodyBasis) return undefined;
+    const ref = (row.description+' '+(row.measurementMethod||'')).match(/(\d+(?:\.\d+)?)\s*(mm|cm|inches|inch|in)\s+below\s+HPS\b/i);
+    if (!ref) return undefined;
+    const depth = Number(ref[1]) * (/^mm$/i.test(ref[2]) ? 1 : /^cm$/i.test(ref[2]) ? 10 : 25.4);
+    return {width:convertMeasurementToMm(val,row.unit),depth};
+  };
   const halfChestMm = findMm('halfChestMm', 540) + easeHalfChestMm;
   const bodyLengthHpsMm = findMm('bodyLengthHpsMm', findMm('backLengthCbMm',705)+15);
   const backLengthCbMm = findMm('backLengthCbMm', bodyLengthHpsMm - 15);
@@ -220,6 +232,8 @@ export function resolveGeometryParamsMm(
     bodyLengthHpsMm,
     backLengthCbMm,
     backHpsMm,
+    acrossFront: acrossAtHps('acrossFrontMm'),
+    acrossBack: acrossAtHps('acrossBackMm'),
     acrossShoulderMm,
     shoulderSlopeMm: findMm('shoulderSlopeMm', department === 'Babywear' ? 22 : 40),
     armholeStraightMm,
@@ -319,6 +333,15 @@ function buildBlockGeometryMm(params: {
   const backDrop = geom.backNeckDropMm * lScale;
   const slope = geom.shoulderSlopeMm * lScale;
   const armholeDepth = geom.armholeStraightMm * lScale * 0.94;
+  const acrossPoint = (cx:number, side:1|-1, ref:ResolvedGeometryParamsMm['acrossFront'], inset:number) => {
+    if (ref && (template.geometryParent ?? template.id)==='polo_pique') {
+      const y = ref.depth*lScale;
+      const x = (ref.width*wScale+dWid)/2+sa;
+      if (y>slope && y<slope+armholeDepth*0.74 && x>halfNeck+sa && x<=cx)
+        return {x:cx+side*x,y};
+    }
+    return {x:cx+side*(halfShoulder+sa-inset),y:slope+armholeDepth*0.42};
+  };
   const bottomHalf = geom.bottomHemWidthMm * wScale + dWid;
   const quarterHem = bottomHalf / 2;
   const isDress = recipe.blockType === 'Dress' || (template.geometryParent ?? template.id) === 'dress_aline';
@@ -402,7 +425,7 @@ function buildBlockGeometryMm(params: {
         { x: cx, y: frontDrop },
         { x: cx + halfNeck + sa, y: 0 },
         { x: cx + halfShoulder + sa, y: slope },
-        { x: cx + halfShoulder + sa - 14, y: slope + armholeDepth * 0.42 },
+        acrossPoint(cx, 1, geom.acrossFront, 14),
         { x: cx + halfShoulder + sa - 8, y: slope + armholeDepth * 0.74 },
         { x: cx * 2, y: slope + armholeDepth },
         { x: cx + hemEdge, y: totalH },
@@ -410,7 +433,7 @@ function buildBlockGeometryMm(params: {
         { x: cx - hemEdge, y: totalH },
         { x: 0, y: slope + armholeDepth },
         { x: cx - halfShoulder - sa + 8, y: slope + armholeDepth * 0.74 },
-        { x: cx - halfShoulder - sa + 14, y: slope + armholeDepth * 0.42 },
+        acrossPoint(cx, -1, geom.acrossFront, 14),
         { x: cx - halfShoulder - sa, y: slope },
         { x: cx - halfNeck - sa, y: 0 },
       ];
@@ -486,7 +509,7 @@ function buildBlockGeometryMm(params: {
         { x: cx, y: backDrop },
         { x: cx + halfNeck + sa, y: 0 },
         { x: cx + halfShoulder + sa, y: slope },
-        { x: cx + halfShoulder + sa - 8, y: slope + armholeDepth * 0.42 },
+        acrossPoint(cx, 1, geom.acrossBack, 8),
         { x: cx + halfShoulder + sa - 5, y: slope + armholeDepth * 0.74 },
         { x: cx * 2, y: slope + armholeDepth },
         { x: cx + hemEdge, y: totalH },
@@ -494,7 +517,7 @@ function buildBlockGeometryMm(params: {
         { x: cx - hemEdge, y: totalH },
         { x: 0, y: slope + armholeDepth },
         { x: cx - halfShoulder - sa + 5, y: slope + armholeDepth * 0.74 },
-        { x: cx - halfShoulder - sa + 8, y: slope + armholeDepth * 0.42 },
+        acrossPoint(cx, -1, geom.acrossBack, 8),
         { x: cx - halfShoulder - sa, y: slope },
         { x: cx - halfNeck - sa, y: 0 },
       ];

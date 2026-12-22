@@ -295,6 +295,14 @@ export type CanonicalGeometryParam =
   | 'placketWidthMm'
   | 'waistbandHeightMm'
   | 'cuffHeightMm'
+  | 'acrossFrontMm'
+  | 'acrossBackMm'
+  | 'collarPointMm'
+  | 'topButtonPositionMm'
+  | 'buttonSpacingMm'
+  | 'stripeWidthMm'
+  | 'stripeInsetMm'
+  | 'hemTurnbackMm'
   | 'unmapped';
 
 export interface ExtractedPomRow {

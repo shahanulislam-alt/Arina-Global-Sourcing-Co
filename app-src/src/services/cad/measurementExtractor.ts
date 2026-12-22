@@ -75,6 +75,22 @@ export function parseToleranceCell(raw: string | number | null | undefined): { p
  * Semantic POM mapping from customer measurement descriptions to canonical CAD geometry parameters.
  * Returns 'unmapped' rather than discarding unknown rows.
  */
+const customerPoints = new Map<string, CanonicalGeometryParam>([
+  ['across front', 'acrossFrontMm'],
+  ['across back', 'acrossBackMm'],
+  ['collar point', 'collarPointMm'],
+  ['top button position', 'topButtonPositionMm'],
+  ['button spacing', 'buttonSpacingMm'],
+  ['cream stripe width', 'stripeWidthMm'],
+  ['stripe inset', 'stripeInsetMm'],
+  ['hem turnback', 'hemTurnbackMm'],
+  ['across front width','acrossFrontMm'], ['across back width','acrossBackMm'],
+  ['collar point length','collarPointMm'], ['hem turn back','hemTurnbackMm'],
+  ['stripe width','stripeWidthMm'],
+  ['collar length along seam','collarLengthMm'], ['collar neckline seam length','collarLengthMm'],
+  ['collar seam circumference','collarLengthMm'],
+]);
+
 export function mapDescriptionToCanonicalParam(description: string): {
   param: CanonicalGeometryParam;
   confidence: number;
@@ -85,6 +101,8 @@ export function mapDescriptionToCanonicalParam(description: string): {
 
   // Resolve the named part before generic terms (for example, bottom rib).
   const part = d.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const exact = customerPoints.get(part);
+  if (exact) return {param: exact, confidence: 0.96};
   if (/^(?:half |1\/2 )?(?:bottom )?hem(?: width| opening)?$/.test(part)) {
     return { param: 'bottomHemWidthMm', confidence: 0.96 };
   }
@@ -676,4 +694,20 @@ export function convertMeasurementToMm(value: number, unit: 'mm' | 'cm' | 'inche
   if (unit === 'mm') return value;
   if (unit === 'cm') return value * 10;
   return value * 25.4;
+}
+
+// Recheck saved imports against the active block, preserving measurements and manual assignments.
+export function repairCustomerChart(chart: MeasurementExtractionResult, critical: CanonicalGeometryParam[]) {
+  let changed = 0;
+  const rows = chart.rows.map(row => {
+    if (row.mappingConfidence === 1) return row;
+    const next = mapDescriptionToCanonicalParam(row.description);
+    if (next.param === 'unmapped' || next.param === row.mappedParam) return row;
+    if (row.mappedParam !== 'unmapped' && !(row.mappedParam === 'halfChestMm' &&
+      ['bicepWidthMm','bottomHemWidthMm','sleeveOpeningMm'].includes(next.param))) return row;
+    changed++;
+    return {...row, mappedParam: next.param, mappingConfidence: next.confidence, isVerified:false};
+  });
+  const missingCriticalParams = validateCriticalMeasurements(rows,chart.baseSize,critical);
+  return {chart: {...chart,rows,missingCriticalParams}, changed};
 }

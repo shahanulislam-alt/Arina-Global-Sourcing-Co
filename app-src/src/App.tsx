@@ -97,6 +97,7 @@ export default function App() {
   };
   const [viewMode, setViewMode] = useState<'website' | 'portal'>(readViewMode);
   const [activeModule, setActiveModuleState] = useState<NavigationModule>(() => readWorkspaceModule(new URLSearchParams(window.location.search).get('module')));
+  const [quoteId,setQuoteId] = useState<string>();
   const portalUrl = (mod: NavigationModule) => '/?portal=1&module=' + encodeURIComponent(mod);
   const setActiveModule = (mod: NavigationModule) => {
     setActiveModuleState(mod);
@@ -160,7 +161,8 @@ export default function App() {
       return;
     }
     if (window.confirm('Reset all demo data back to factory defaults for Bangladesh RMG platform?')) {
-      storageService.resetToDemo();
+      setQuoteId(undefined);
+    storageService.resetToDemo();
       void workspaceSyncService.resetServerStore();
       setCompanyProfile(storageService.getCompanyProfile());
       setKeyReset((prev) => prev + 1);
@@ -228,11 +230,11 @@ export default function App() {
 
       // • Costing (Knit/Woven/Sweater)
       case 'fob-costing':
-        return <FobCostingCalculator onNavigate={(mod) => setActiveModule(mod)} />;
+        return <FobCostingCalculator onNavigate={(mod,id) => {setQuoteId(id); setActiveModule(mod);}} />;
 
       // • FOB Price offering
       case 'quotation-generator':
-        return <BuyerQuotationGenerator />;
+        return <BuyerQuotationGenerator key={quoteId} quoteId={quoteId} />;
 
       // 7. Order Detail Section:
       // • Order entry (Size wise & Color qty)

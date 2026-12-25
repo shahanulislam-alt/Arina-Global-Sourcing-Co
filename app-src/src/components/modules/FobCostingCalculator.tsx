@@ -658,6 +658,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             </div>
 
             <div className="space-y-2.5 text-xs">
+              <StyleMinutes key={styleNumber} qty={orderQty} current={isManualMakingOverride ? null : sewingCost}
+                apply={cost=>{setIsManualMakingOverride(false);setSewingCost(cost)}} />
               {/* Sewing Cost */}
               <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
                 <div>
@@ -670,7 +672,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   <span className="text-slate-400 font-mono">$</span>
                   <input
                     type="number"
-                    step="0.05"
+                    step="any"
                     value={sewingCost}
                     onChange={(e) => {
                       setIsManualMakingOverride(false);
@@ -1070,3 +1072,69 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     </div>
   );
 };
+
+
+const minuteRanges: Record<string,[number,number]> = {
+  'Basic T-shirt':[5,8], 'Polo shirt':[9,14], Sweatshirt:[10,16], Hoodie:[15,25],
+  'Woven shirt':[18,28], Jeans:[18,30], 'Cargo pants':[25,40], Blouse:[15,30],
+  Dress:[20,45], Blazer:[45,80], 'Puffer jacket':[35,65], 'Winter jacket':[40,90],
+  Boxers:[5,10], Leggings:[6,12]
+};
+
+function sewingRate(minutes:number, rate:number, efficiency:number, adjusted:boolean, cutting:number) {
+  if (!(minutes>0 && rate>0 && cutting>=0 && (adjusted || efficiency>0 && efficiency<=100))) return null;
+  const sewing=minutes*rate/(adjusted ? 1 : efficiency/100);
+  return Number.isFinite(sewing+cutting) && sewing>0 ? {sewing, unit:sewing+cutting} : null;
+}
+
+function StyleMinutes({qty,current,apply}:{qty:number,current:number|null,apply:(value:number)=>void}) {
+  const [product,select]=useState('');
+  const [minutes,setMinutes]=useState('');
+  const [rate,setRate]=useState('');
+  const [eff,setEff]=useState('');
+  const [cut,setCut]=useState('0');
+  const [adjusted,setAdjusted]=useState(false);
+  const [operations,edit]=useState<{name:string,time:string}[]>([]);
+  const total=operations.length ? operations.reduce((sum,row)=>row.name.trim() && +row.time>0 ? sum+Number(row.time) : NaN,0) : Number(minutes);
+  const result=product && cut.trim() ? sewingRate(total,+rate,+eff,adjusted,+cut) : null;
+  const field='block mt-1 w-full min-w-0 rounded border border-slate-300 bg-white p-2 text-slate-900';
+  const btn='rounded border border-teal-700 px-2 py-1 text-teal-800 font-semibold';
+  return <details className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-slate-800">
+    <summary className="cursor-pointer font-bold text-teal-900">Product SMV &amp; sewing cost · USD</summary>
+    <div className="mt-3 space-y-3">
+      <label className="block">Product
+        <select className={field} value={product} onChange={e=>{
+          const name=e.target.value, range=minuteRanges[name];
+          select(name);edit([]);setMinutes(range ? String((range[0]+range[1])/2) : '');
+        }}>
+          <option value="">Choose a product</option>
+          {Object.entries(minuteRanges).map(([name,r])=><option key={name} value={name}>{name} · {r.join('–')} min</option>)}
+          <option value="Custom">Custom style</option>
+        </select>
+      </label>
+      <p>Ranges and midpoints are illustrative. Confirm minutes with factory IE before quoting. Changing product resets operations.</p>
+      {!operations.length && <label className="block">Sewing SMV per piece
+        <input className={field} type="number" min="0" step="any" value={minutes} onChange={e=>setMinutes(e.target.value)}/>
+      </label>}
+      {operations.map((row,i)=><div key={i} className="flex items-end gap-2">
+        <label className="min-w-0 flex-1">Operation<input className={field} value={row.name} onChange={e=>edit(operations.map((r,j)=>i===j?{...r,name:e.target.value}:r))}/></label>
+        <label className="w-24">Min / piece<input className={field} type="number" min="0" step="any" value={row.time} onChange={e=>edit(operations.map((r,j)=>i===j?{...r,time:e.target.value}:r))}/></label>
+        <button type="button" className={btn} onClick={()=>edit(operations.filter((_,j)=>i!==j))}>Remove</button>
+      </div>)}
+      <button type="button" disabled={!product} className={btn} onClick={()=>edit([...operations,{name:'',time:''}])}>+ Add operation</button>
+      <p>Operation rows replace the single SMV. Include all repeats per piece. Total SMV: <b>{total>0?total.toFixed(3):'—'}</b></p>
+      <label className="block"><input type="checkbox" checked={adjusted} onChange={e=>setAdjusted(e.target.checked)}/> Factory rate already includes efficiency</label>
+      <div className="grid grid-cols-2 gap-2">
+        <label>USD / {adjusted?'standard':'available'} minute<input className={field} type="number" step="any" min="0" value={rate} onChange={e=>setRate(e.target.value)}/></label>
+        {!adjusted && <label>Efficiency (%)<input className={field} type="number" min="0" max="100" step="any" value={eff} onChange={e=>setEff(e.target.value)}/></label>}
+        <label>Direct cutting USD / pc<input className={field} type="number" min="0" step="any" value={cut} onChange={e=>setCut(e.target.value)}/></label>
+      </div>
+      <p>Enter zero for cutting if already included. Apply replaces the sewing line and clears any manual making total. Only the applied amount transfers to the costing sheet.</p>
+      {result ? <div className="rounded bg-white p-3 space-y-2">
+        <p>Sewing ${result.sewing.toFixed(4)} + cutting ${Number(cut).toFixed(4)} per piece</p>
+        <strong>Cut &amp; make ${result.unit.toFixed(4)} / pc {qty>0 && <> · ${(result.unit*qty).toFixed(2)} for {qty} pcs</>}</strong>
+        <button type="button" className="block rounded bg-teal-800 text-white px-3 py-2" onClick={()=>apply(result.unit)}>{current===result.unit?'Matches current sewing cost':'Apply to FOB costing'}</button>
+      </div> : <p>Choose a product, complete the SMV and enter a positive rate and, where applicable, efficiency above 0% and up to 100%.</p>}
+    </div>
+  </details>
+}

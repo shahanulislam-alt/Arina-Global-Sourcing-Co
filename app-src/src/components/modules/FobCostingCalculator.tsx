@@ -1,4 +1,5 @@
 import { SmvCmCosting } from './SmvCmCosting';
+import type { SmvCmResult } from '../../services/smvCmCosting';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import React, { useState, useEffect } from 'react';
 import {
@@ -53,6 +54,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   // Itemized Making Cost Elements (in USD per piece)
   const [sewingCost, setSewingCost] = useState<number>(1.25); // Sewing cost (CM labor, SMV, line allocation)
+  const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: SmvCmResult } | null>(null);
+  const staleSmv = appliedSmv !== null && appliedSmv.styleNumber !== styleNumber;
   const [accessoriesCost, setAccessoriesCost] = useState<number>(0.65); // Accessories cost (labels, buttons, thread, polybag, carton)
   const [otherCost, setOtherCost] = useState<number>(0.25); // Other cost (overhead, rejection/defect allowance, inspection)
   const [printEmbroideryCost, setPrintEmbroideryCost] = useState<number>(0.45); // Print/Embroidery cost (screen print / embroidery)
@@ -169,6 +172,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const {totalUSD: totalOrderValueUSD} = buyerAmounts(calculatedFOBPerPc,orderQty);
   const generateQuotation = () => {
     setQuoteError('');
+    if (staleSmv) { setQuoteError('Recalculate or enter CM for this style before generating a quotation.'); return; }
     try {
       const company = storageService.getCompanyProfile();
       const quote = quotationFromCosting({
@@ -205,6 +209,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   // Quick CAD Preset Ingestion
   const handleSelectCadPreset = (presetKey: string) => {
+    setAppliedSmv(null);
     setIsManualMakingOverride(false);
     setMatchedConsumption(null);
     setDescription(''); setFabric('');
@@ -261,6 +266,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   };
 
   const handleSaveCostSheet = () => {
+    if (staleSmv) return;
     const newSheet: FobCostingSheet = {
       id: selectedSheetId || `cost-${Date.now()}`,
       quoteRef: `QT-${Date.now().toString().slice(-4)}`,
@@ -284,6 +290,15 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       cadConsumptionUnit: cadUnit,
       fabricUnitPrice,
       sewingCostPerPc: sewingCost,
+      ...(!isManualMakingOverride && appliedSmv ? { smvCm: {
+        smv: appliedSmv.result.smv,
+        basis: appliedSmv.result.basis,
+        effectiveCpm: appliedSmv.result.effectiveCpm,
+        availableCpm: appliedSmv.result.availableCpm,
+        efficiencyPct: appliedSmv.result.efficiencyPct,
+        additionalCmPerPiece: appliedSmv.result.additionalCmPerPiece,
+        cmPerPiece: appliedSmv.result.cmPerPiece,
+      }} : {}),
       accessoriesCostPerPc: accessoriesCost,
       otherCostPerPc: otherCost,
       printEmbroideryCostPerPc: printEmbroideryCost,
@@ -298,6 +313,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   };
 
   const handleExportCSV = () => {
+    if (staleSmv) return;
     const csvContent =
       'data:text/csv;charset=utf-8,' +
       [
@@ -316,7 +332,13 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         `Calculated Fabric Cost Per Dozen: $${calculatedFabricCostPerDoz.toFixed(2)}`,
         '',
         '--- ITEMIZED MAKING COST ELEMENTS (USD) ---',
-        `Sewing Cost (CM Labor): $${sewingCost.toFixed(3)} / pc | $${(sewingCost * 12).toFixed(2)} / doz`,
+        `Sewing Cost (CM Labor): ${sewingCost.toFixed(3)} / pc | ${(sewingCost * 12).toFixed(2)} / doz`,
+        ...(!isManualMakingOverride && appliedSmv ? [
+          `SMV per piece: ${appliedSmv.result.smv.toFixed(3)} min`,
+          `CPM basis: ${appliedSmv.result.basis}`,
+          `Effective CPM USD per standard minute: ${appliedSmv.result.effectiveCpm.toFixed(6)}`,
+          `Additional direct CM USD per pc: ${appliedSmv.result.additionalCmPerPiece.toFixed(4)}`,
+        ] : []),
         `Accessories Cost (Trims & Pkg): $${accessoriesCost.toFixed(3)} / pc | $${(accessoriesCost * 12).toFixed(2)} / doz`,
         `Print / Embroidery Cost: $${printEmbroideryCost.toFixed(3)} / pc | $${(printEmbroideryCost * 12).toFixed(2)} / doz`,
         `Washing Cost: $${washingCost.toFixed(3)} / pc | $${(washingCost * 12).toFixed(2)} / doz`,
@@ -349,7 +371,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   return (
     <div className="space-y-6">
-      <SmvCmCosting key={styleNumber} orderQty={orderQty} onApply={cost => { setSewingCost(cost); setIsManualMakingOverride(false); }} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
@@ -399,6 +420,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
           <button
             onClick={handleExportCSV}
+              disabled={staleSmv}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors"
           >
             <Download className="h-3.5 w-3.5 text-teal-600" />
@@ -407,6 +429,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
           <button
             onClick={handleSaveCostSheet}
+              disabled={staleSmv}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f1c3f] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-slate-800 transition-colors"
           >
             {hasSaved ? <Check className="h-3.5 w-3.5 text-teal-400" /> : <Save className="h-3.5 w-3.5" />}
@@ -415,6 +438,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         </div>
       </div>
 
+      {staleSmv && <p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">The applied SMV/CPM cost belongs to another style. Recalculate CM for {styleNumber || 'the new style'} or manually enter its CM before saving, exporting or quoting.</p>}
       {/* Preset CAD Marker Ingestion Shortcuts */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
@@ -660,23 +684,32 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <StyleMinutes key={styleNumber} qty={orderQty} current={isManualMakingOverride ? null : sewingCost}
-                apply={cost=>{setIsManualMakingOverride(false);setSewingCost(cost)}} />
+              <SmvCmCosting key={styleNumber} styleNumber={styleNumber} orderQty={orderQty}
+                current={staleSmv || isManualMakingOverride ? null : sewingCost}
+                onApply={result => {
+                  setSewingCost(result.cmPerPiece);
+                  setAppliedSmv({styleNumber, result});
+                  setIsManualMakingOverride(false);
+                  setHasSaved(false);
+                  setQuoteError('');
+                }} />
               {/* Sewing Cost */}
               <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
                 <div>
                   <span className="font-bold text-slate-900 block">Sewing Cost (CM / Cut & Make)</span>
                   <span className="text-[11px] text-slate-500">
-                    Sewing labor, operator line allocation, SMV minutes & direct cutting
+                    SMV × effective factory CPM, plus optional non-duplicated direct CM
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-400 font-mono">$</span>
                   <input
                     type="number"
+                    aria-label="CM cost USD per piece"
                     step="any"
                     value={sewingCost}
                     onChange={(e) => {
+                      setAppliedSmv(null);
                       setIsManualMakingOverride(false);
                       setSewingCost(parseFloat(e.target.value) || 0);
                     }}
@@ -1062,6 +1095,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             </div>
             <button
               onClick={generateQuotation}
+              disabled={staleSmv}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs transition-colors"
             >
               <FileSpreadsheet className="h-4 w-4" />
@@ -1075,68 +1109,3 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   );
 };
 
-
-const minuteRanges: Record<string,[number,number]> = {
-  'Basic T-shirt':[5,8], 'Polo shirt':[9,14], Sweatshirt:[10,16], Hoodie:[15,25],
-  'Woven shirt':[18,28], Jeans:[18,30], 'Cargo pants':[25,40], Blouse:[15,30],
-  Dress:[20,45], Blazer:[45,80], 'Puffer jacket':[35,65], 'Winter jacket':[40,90],
-  Boxers:[5,10], Leggings:[6,12]
-};
-
-function sewingRate(minutes:number, rate:number, efficiency:number, adjusted:boolean, cutting:number) {
-  if (!(minutes>0 && rate>0 && cutting>=0 && (adjusted || efficiency>0 && efficiency<=100))) return null;
-  const sewing=minutes*rate/(adjusted ? 1 : efficiency/100);
-  return Number.isFinite(sewing+cutting) && sewing>0 ? {sewing, unit:sewing+cutting} : null;
-}
-
-function StyleMinutes({qty,current,apply}:{qty:number,current:number|null,apply:(value:number)=>void}) {
-  const [product,select]=useState('');
-  const [minutes,setMinutes]=useState('');
-  const [rate,setRate]=useState('');
-  const [eff,setEff]=useState('');
-  const [cut,setCut]=useState('0');
-  const [adjusted,setAdjusted]=useState(false);
-  const [operations,edit]=useState<{name:string,time:string}[]>([]);
-  const total=operations.length ? operations.reduce((sum,row)=>row.name.trim() && +row.time>0 ? sum+Number(row.time) : NaN,0) : Number(minutes);
-  const result=product && cut.trim() ? sewingRate(total,+rate,+eff,adjusted,+cut) : null;
-  const field='block mt-1 w-full min-w-0 rounded border border-slate-300 bg-white p-2 text-slate-900';
-  const btn='rounded border border-teal-700 px-2 py-1 text-teal-800 font-semibold';
-  return <details className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-slate-800">
-    <summary className="cursor-pointer font-bold text-teal-900">Product SMV &amp; sewing cost · USD</summary>
-    <div className="mt-3 space-y-3">
-      <label className="block">Product
-        <select className={field} value={product} onChange={e=>{
-          const name=e.target.value, range=minuteRanges[name];
-          select(name);edit([]);setMinutes(range ? String((range[0]+range[1])/2) : '');
-        }}>
-          <option value="">Choose a product</option>
-          {Object.entries(minuteRanges).map(([name,r])=><option key={name} value={name}>{name} · {r.join('–')} min</option>)}
-          <option value="Custom">Custom style</option>
-        </select>
-      </label>
-      <p>Ranges and midpoints are illustrative. Confirm minutes with factory IE before quoting. Changing product resets operations.</p>
-      {!operations.length && <label className="block">Sewing SMV per piece
-        <input className={field} type="number" min="0" step="any" value={minutes} onChange={e=>setMinutes(e.target.value)}/>
-      </label>}
-      {operations.map((row,i)=><div key={i} className="flex items-end gap-2">
-        <label className="min-w-0 flex-1">Operation<input className={field} value={row.name} onChange={e=>edit(operations.map((r,j)=>i===j?{...r,name:e.target.value}:r))}/></label>
-        <label className="w-24">Min / piece<input className={field} type="number" min="0" step="any" value={row.time} onChange={e=>edit(operations.map((r,j)=>i===j?{...r,time:e.target.value}:r))}/></label>
-        <button type="button" className={btn} onClick={()=>edit(operations.filter((_,j)=>i!==j))}>Remove</button>
-      </div>)}
-      <button type="button" disabled={!product} className={btn} onClick={()=>edit([...operations,{name:'',time:''}])}>+ Add operation</button>
-      <p>Operation rows replace the single SMV. Include all repeats per piece. Total SMV: <b>{total>0?total.toFixed(3):'—'}</b></p>
-      <label className="block"><input type="checkbox" checked={adjusted} onChange={e=>setAdjusted(e.target.checked)}/> Factory rate already includes efficiency</label>
-      <div className="grid grid-cols-2 gap-2">
-        <label>USD / {adjusted?'standard':'available'} minute<input className={field} type="number" step="any" min="0" value={rate} onChange={e=>setRate(e.target.value)}/></label>
-        {!adjusted && <label>Efficiency (%)<input className={field} type="number" min="0" max="100" step="any" value={eff} onChange={e=>setEff(e.target.value)}/></label>}
-        <label>Direct cutting USD / pc<input className={field} type="number" min="0" step="any" value={cut} onChange={e=>setCut(e.target.value)}/></label>
-      </div>
-      <p>Enter zero for cutting if already included. Apply replaces the sewing line and clears any manual making total. Only the applied amount transfers to the costing sheet.</p>
-      {result ? <div className="rounded bg-white p-3 space-y-2">
-        <p>Sewing ${result.sewing.toFixed(4)} + cutting ${Number(cut).toFixed(4)} per piece</p>
-        <strong>Cut &amp; make ${result.unit.toFixed(4)} / pc {qty>0 && <> · ${(result.unit*qty).toFixed(2)} for {qty} pcs</>}</strong>
-        <button type="button" className="block rounded bg-teal-800 text-white px-3 py-2" onClick={()=>apply(result.unit)}>{current===result.unit?'Matches current sewing cost':'Apply to FOB costing'}</button>
-      </div> : <p>Choose a product, complete the SMV and enter a positive rate and, where applicable, efficiency above 0% and up to 100%.</p>}
-    </div>
-  </details>
-}

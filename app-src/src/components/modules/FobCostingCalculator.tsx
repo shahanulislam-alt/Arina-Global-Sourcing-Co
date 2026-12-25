@@ -1,3 +1,4 @@
+import { SmvCmCosting } from './SmvCmCosting';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import React, { useState, useEffect } from 'react';
 import {
@@ -348,6 +349,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   return (
     <div className="space-y-6">
+      <SmvCmCosting key={styleNumber} orderQty={orderQty} onApply={cost => { setSewingCost(cost); setIsManualMakingOverride(false); }} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>

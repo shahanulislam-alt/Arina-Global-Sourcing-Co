@@ -66,6 +66,24 @@ try {
       return m && m.innerText.trim().length>20 && m.innerText !== previous;
     },prior,{timeout:15000});
     assert.ok((await main.innerText()).trim().length>20, label+' did not render');
+    if(label==='Costing (Knit/Woven/Sweater)'){
+      const panel=main.getByRole('region',{name:'SMV & CPM costing'});
+      await panel.getByLabel('Total SMV (standard minutes / garment)',{exact:true}).fill('13.2');
+      await panel.getByLabel('Factory CPM (USD / standard minute)',{exact:true}).fill('0.045');
+      const apply=panel.getByRole('button',{name:'Apply CM to FOB costing'});
+      assert.equal(await apply.isDisabled(),true);
+      await panel.getByLabel(/I reviewed the style SMV/).check();
+      await apply.click();
+      const cm=main.getByLabel('CM cost USD per piece',{exact:true});
+      assert.ok(Math.abs(Number(await cm.inputValue())-0.594)<1e-9);
+      await panel.getByLabel('CPM (Cost Per Minute) method',{exact:true}).selectOption('available');
+      await panel.getByLabel('CPM (USD / available minute)',{exact:true}).fill('0.03');
+      await panel.getByLabel('Line efficiency (%)',{exact:true}).fill('60');
+      await panel.getByLabel(/I reviewed the style SMV/).check();
+      await apply.click();
+      assert.ok(Math.abs(Number(await cm.inputValue())-0.66)<1e-9);
+      console.log('PASS SMV × effective CPM and single efficiency adjustment transferred to FOB');
+    }
     if(label==='Universal AI CAD Studio'){
       await main.getByRole('button',{name:/3\. Fabrics & Ratios/}).click();
       const editor=main.locator('section').filter({has:page.getByText('Fabric by garment part',{exact:true})}).last();

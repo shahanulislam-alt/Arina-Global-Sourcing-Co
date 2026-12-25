@@ -311,6 +311,17 @@ export interface FobCostingSheet {
   cadConsumptionUnit?: 'kg' | 'yards';
   fabricUnitPrice?: number;
   sewingCostPerPc?: number;
+  // Inputs captured when an SMV/CPM result was applied to the itemized CM line.
+  smvCm?: {
+    smv: number;
+    basis: 'standard' | 'available' | 'daily';
+    effectiveCpm: number;
+    availableCpm?: number;
+    efficiencyPct?: number;
+    additionalCmPerPiece: number;
+    cmPerPiece: number;
+    departmentBreakdown?: import('../services/departmentCmCosting').DepartmentCmBreakdown;
+  };
   accessoriesCostPerPc?: number;
   otherCostPerPc?: number;
   printEmbroideryCostPerPc?: number;

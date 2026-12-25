@@ -8,6 +8,7 @@ import {
 } from '../../services/departmentCmCosting';
 
 const names:DepartmentValues<string>={cutting:'Cutting',sewing:'Sewing',finishing:'Finishing'};
+const starterSmv: [string,number,number,number][] = [["Basic T-shirt",1,6,1.5],["Polo shirt",2,13.2,3],["Crewneck sweatshirt",1.5,10,2],["Hoodie",2,15,3],["Jogger",1.8,12,2.2],["Ladies blouse",2,18,3],["Formal shirt",2,20,4],["Cargo pant",3,28,4],["Denim jeans",2.5,23,4.5],["Padded jacket",4,40,6],["Tailored blazer",5,55,8],["Boxer shorts",1,5,1]];
 const blankSmv=():DepartmentValues<string>=>({cutting:'',sewing:'',finishing:''});
 type RateDraft={basis:CpmBasis; cpm:string; efficiency:string; dailyCost:string; workers:string; netHours:string};
 const blankRate=():RateDraft=>({basis:'standard',cpm:'',efficiency:'',dailyCost:'',workers:'',netHours:''});
@@ -39,7 +40,7 @@ export const SmvCmCosting: React.FC<{
   const [ops,setOps]=useState<DepartmentOperation[]>([]);
   const [rates,setRates]=useState(blankRates);
   const [cpmMode,setCpmMode]=useState<'common'|'department'>('common');
-  const [commonRate,setCommonRate]=useState(blankRate);
+  const [commonRate,setCommonRate]=useState(()=>({...blankRate(),basis:'available' as const}));
   const [confirmed,setConfirmed]=useState(false);
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
@@ -60,7 +61,7 @@ export const SmvCmCosting: React.FC<{
     (cpmMode==='common'?JSON.stringify(savedCommon)===JSON.stringify(commonSource):!savedCommon) &&
     CM_DEPARTMENTS.every(d=>JSON.stringify(selectedFactory.rates[d])===JSON.stringify(activeRates[d]));
   const result=cpmMode==='common'
-    ?calculateCommonDepartmentCm(smv,commonSource,orderQty,productName,factoryName,productMatches?productId:undefined,factoryMatches?factoryId:undefined)
+    ?calculateCommonDepartmentCm(smv,commonSource,orderQty,productName,factoryName.trim()||'Unsaved factory',productMatches?productId:undefined,factoryMatches?factoryId:undefined)
     :calculateDepartmentCm(smv,sources,orderQty,productName,factoryName,productMatches?productId:undefined,factoryMatches?factoryId:undefined);
 
   const refreshProfiles=()=>{
@@ -85,7 +86,7 @@ export const SmvCmCosting: React.FC<{
     setFactoryName(f?.name??'');
     const common=f?getCommonCpmSource(f):undefined;
     setCpmMode(!f||common?'common':'department');
-    setCommonRate(common?toDraft(common):blankRate());
+    setCommonRate(common?toDraft(common):{...blankRate(),basis:'available'});
     setRates(f?{cutting:toDraft(f.rates.cutting),sewing:toDraft(f.rates.sewing),finishing:toDraft(f.rates.finishing)}:blankRates());
   };
   const saveProduct=(update:boolean)=>{
@@ -136,7 +137,7 @@ export const SmvCmCosting: React.FC<{
       <p className="mt-1 text-xs text-slate-600">Style: {styleNumber||'Select a style'} · CM = cutting + sewing + finishing. Use approved department minutes and non-overlapping factory costs.</p>
     </div>
     <div className="rounded-lg border border-teal-200 bg-white p-3 space-y-3">
-      <h4 className="font-semibold text-teal-900 text-sm">Product SMV master</h4>
+      <h4 className="font-semibold text-teal-900 text-sm">Product SMV master</h4><label className="block text-xs">Select standard product<select aria-label="Select standard product" className={inputClass} value="" onChange={e=>{const p=starterSmv.find(row=>row[0]===e.target.value);if(!p)return;resetReview();setProductId('');setProductName(p[0]);setSmvMode('totals');setOps([]);setSmvDraft({cutting:String(p[1]),sewing:String(p[2]),finishing:String(p[3])});}}><option value="">Choose product to load SMV</option>{starterSmv.map(p=><option key={p[0]} value={p[0]}>{p[0]} — {(p[1]+p[2]+p[3]).toFixed(2)} min</option>)}</select></label><details className="text-xs"><summary>View indicative product SMV chart</summary><table className="w-full text-left"><thead><tr><th>Product</th><th>Cut</th><th>Sew</th><th>Finish</th><th>Total</th></tr></thead><tbody>{starterSmv.map(p=><tr key={p[0]}><td>{p[0]}</td><td>{p[1]}</td><td>{p[2]}</td><td>{p[3]}</td><td>{(p[1]+p[2]+p[3]).toFixed(2)}</td></tr>)}</tbody></table></details><p className="text-xs text-slate-600">Indicative starting values only. Edit and save an approved product profile before quoting.</p>
       <label className="block text-xs">Saved product profile<select aria-label="Saved product SMV profile" className={inputClass} value={productId} onChange={e=>loadProduct(e.target.value)}><option value="">New product / style</option>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       <label className="block text-xs">Product / style profile name<input aria-label="Product SMV profile name" className={inputClass} value={productName} onChange={e=>{resetReview();setProductName(e.target.value)}} placeholder="e.g. Polo style P-101"/></label>
       <label className="block text-xs">SMV input method<select aria-label="SMV input method" className={inputClass} value={smvMode} onChange={e=>{

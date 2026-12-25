@@ -1,5 +1,5 @@
 import { SmvCmCosting } from './SmvCmCosting';
-import type { SmvCmResult } from '../../services/smvCmCosting';
+import { CM_DEPARTMENTS, type DepartmentCmResult } from '../../services/departmentCmCosting';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import React, { useState, useEffect } from 'react';
 import {
@@ -53,8 +53,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [fabricUnitPrice, setFabricUnitPrice] = useState<number>(8.5); // e.g. $8.50 / kg
 
   // Itemized Making Cost Elements (in USD per piece)
-  const [sewingCost, setSewingCost] = useState<number>(1.25); // Sewing cost (CM labor, SMV, line allocation)
-  const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: SmvCmResult } | null>(null);
+  const [sewingCost, setSewingCost] = useState<number>(1.25); // Legacy variable name: complete cutting, sewing and finishing CM per piece
+  const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: DepartmentCmResult } | null>(null);
   const staleSmv = appliedSmv !== null && appliedSmv.styleNumber !== styleNumber;
   const [accessoriesCost, setAccessoriesCost] = useState<number>(0.65); // Accessories cost (labels, buttons, thread, polybag, carton)
   const [otherCost, setOtherCost] = useState<number>(0.25); // Other cost (overhead, rejection/defect allowance, inspection)
@@ -289,7 +289,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       cadConsumptionPerPc,
       cadConsumptionUnit: cadUnit,
       fabricUnitPrice,
-      sewingCostPerPc: sewingCost,
+      sewingCostPerPc: sewingCost, // Legacy compatibility: this field has always represented the combined CM line.
       ...(!isManualMakingOverride && appliedSmv ? { smvCm: {
         smv: appliedSmv.result.smv,
         basis: appliedSmv.result.basis,
@@ -298,6 +298,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         efficiencyPct: appliedSmv.result.efficiencyPct,
         additionalCmPerPiece: appliedSmv.result.additionalCmPerPiece,
         cmPerPiece: appliedSmv.result.cmPerPiece,
+        departmentBreakdown: appliedSmv.result.departmentBreakdown,
       }} : {}),
       accessoriesCostPerPc: accessoriesCost,
       otherCostPerPc: otherCost,
@@ -332,12 +333,16 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         `Calculated Fabric Cost Per Dozen: $${calculatedFabricCostPerDoz.toFixed(2)}`,
         '',
         '--- ITEMIZED MAKING COST ELEMENTS (USD) ---',
-        `Sewing Cost (CM Labor): ${sewingCost.toFixed(3)} / pc | ${(sewingCost * 12).toFixed(2)} / doz`,
+        `Total CM (Cutting + Sewing + Finishing): $${sewingCost.toFixed(4)} / pc | $${(sewingCost * 12).toFixed(3)} / doz`,
         ...(!isManualMakingOverride && appliedSmv ? [
           `SMV per piece: ${appliedSmv.result.smv.toFixed(3)} min`,
-          `CPM basis: ${appliedSmv.result.basis}`,
-          `Effective CPM USD per standard minute: ${appliedSmv.result.effectiveCpm.toFixed(6)}`,
-          `Additional direct CM USD per pc: ${appliedSmv.result.additionalCmPerPiece.toFixed(4)}`,
+          `Product profile: ${appliedSmv.result.departmentBreakdown.productName.replace(/[\r\n,]/g,' ')}`,
+          `Factory profile: ${appliedSmv.result.departmentBreakdown.factoryName.replace(/[\r\n,]/g,' ')}`,
+          `Weighted effective CPM USD per standard minute: ${appliedSmv.result.effectiveCpm.toFixed(6)}`,
+          ...CM_DEPARTMENTS.map(d => {
+            const row=appliedSmv.result.departmentBreakdown.departments[d];
+            return `${d}: SMV ${row.smv.toFixed(3)} min | CPM ${row.effectiveCpm.toFixed(6)} USD/standard min | CM ${row.cmPerPiece.toFixed(4)} USD/pc | basis ${row.source.basis}`;
+          }),
         ] : []),
         `Accessories Cost (Trims & Pkg): $${accessoriesCost.toFixed(3)} / pc | $${(accessoriesCost * 12).toFixed(2)} / doz`,
         `Print / Embroidery Cost: $${printEmbroideryCost.toFixed(3)} / pc | $${(printEmbroideryCost * 12).toFixed(2)} / doz`,
@@ -438,7 +443,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         </div>
       </div>
 
-      {staleSmv && <p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">The applied SMV/CPM cost belongs to another style. Recalculate CM for {styleNumber || 'the new style'} or manually enter its CM before saving, exporting or quoting.</p>}
+      {staleSmv && <p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">The applied department CM belongs to another style. Recalculate CM for {styleNumber || 'the new style'} or manually enter its CM before saving, exporting or quoting.</p>}
       {/* Preset CAD Marker Ingestion Shortcuts */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
@@ -693,12 +698,13 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   setHasSaved(false);
                   setQuoteError('');
                 }} />
+              {appliedSmv && !staleSmv && !isManualMakingOverride && <p className="text-xs text-teal-800 bg-teal-50 rounded p-2">Applied: {appliedSmv.result.departmentBreakdown.productName} • {appliedSmv.result.departmentBreakdown.factoryName} — Cutting ${appliedSmv.result.departmentBreakdown.departments.cutting.cmPerPiece.toFixed(4)} + Sewing ${appliedSmv.result.departmentBreakdown.departments.sewing.cmPerPiece.toFixed(4)} + Finishing ${appliedSmv.result.departmentBreakdown.departments.finishing.cmPerPiece.toFixed(4)}.</p>}
               {/* Sewing Cost */}
               <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
                 <div>
-                  <span className="font-bold text-slate-900 block">Sewing Cost (CM / Cut & Make)</span>
+                  <span className="font-bold text-slate-900 block">Total CM (Cutting + Sewing + Finishing)</span>
                   <span className="text-[11px] text-slate-500">
-                    SMV × effective factory CPM, plus optional non-duplicated direct CM
+                    Sum of department SMV × effective factory CPM; charged once
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1008,7 +1014,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               <div
                 style={{ width: `${(sewingCost / calculatedFOBPerPc) * 100}%` }}
                 className="bg-indigo-600 transition-all"
-                title="Sewing (CM)"
+                title="Total CM (cutting, sewing, finishing)"
               />
               <div
                 style={{ width: `${(accessoriesCost / calculatedFOBPerPc) * 100}%` }}
@@ -1043,7 +1049,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-indigo-600 shrink-0" />
-                <span className="text-slate-600 truncate">Sewing:</span>
+                <span className="text-slate-600 truncate">Total CM:</span>
                 <span className="font-mono font-bold text-slate-900 ml-auto">
                   ${(sewingCost * mult).toFixed(2)}
                 </span>

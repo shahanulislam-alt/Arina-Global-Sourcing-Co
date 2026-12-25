@@ -320,6 +320,7 @@ export interface FobCostingSheet {
     efficiencyPct?: number;
     additionalCmPerPiece: number;
     cmPerPiece: number;
+    departmentBreakdown?: import('../services/departmentCmCosting').DepartmentCmBreakdown;
   };
   accessoriesCostPerPc?: number;
   otherCostPerPc?: number;

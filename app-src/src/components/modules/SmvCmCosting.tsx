@@ -88,7 +88,7 @@ export const SmvCmCosting: React.FC<{
       </div>}
     <div className="border-t border-teal-200 pt-3 space-y-3">
       <label className="block text-xs font-medium">CPM (Cost Per Minute) method
-        <select className={inputClass} value={basis} onChange={e=>{setBasis(e.target.value as CpmBasis);setConfirmed(false)}}>
+        <select aria-label="CPM (Cost Per Minute) method" className={inputClass} value={basis} onChange={e=>{setBasis(e.target.value as CpmBasis);setConfirmed(false)}}>
           <option value="standard">Factory CPM — per standard minute (efficiency included)</option>
           <option value="available">Factory CPM — per available minute (adjust efficiency)</option>
           <option value="daily">Calculate CPM from daily sewing line cost</option>

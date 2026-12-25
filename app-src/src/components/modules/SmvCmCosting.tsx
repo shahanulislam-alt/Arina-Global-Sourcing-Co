@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { calculateSmvCm, type CpmBasis, type CpmSource } from '../../services/smvCmCosting';
 import {
-  CM_DEPARTMENTS, PRODUCT_SMV_KEY, FACTORY_CPM_KEY, calculateDepartmentCm,
+  CM_DEPARTMENTS, PRODUCT_SMV_KEY, FACTORY_CPM_KEY, calculateDepartmentCm, calculateCommonDepartmentCm, expandCommonCpm, getCommonCpmSource,
   departmentSmvFromOperations, readCmProfiles, saveCmProfile, deleteCmProfile,
   validProductProfile, validFactoryProfile,
   type CmDepartment, type DepartmentValues, type DepartmentOperation, type ProductSmvProfile, type FactoryCpmProfile, type DepartmentCmResult,
@@ -38,6 +38,8 @@ export const SmvCmCosting: React.FC<{
   const [smvDraft,setSmvDraft]=useState(blankSmv);
   const [ops,setOps]=useState<DepartmentOperation[]>([]);
   const [rates,setRates]=useState(blankRates);
+  const [cpmMode,setCpmMode]=useState<'common'|'department'>('common');
+  const [commonRate,setCommonRate]=useState(blankRate);
   const [confirmed,setConfirmed]=useState(false);
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
@@ -47,11 +49,19 @@ export const SmvCmCosting: React.FC<{
     cutting:numeric(smvDraft.cutting),sewing:numeric(smvDraft.sewing),finishing:numeric(smvDraft.finishing)
   };
   const sources:DepartmentValues<CpmSource>={cutting:toSource(rates.cutting),sewing:toSource(rates.sewing),finishing:toSource(rates.finishing)};
+  const commonSource=toSource(commonRate);
+  const commonRates=expandCommonCpm(commonSource);
+  const activeRates=cpmMode==='common'?commonRates:sources;
   const selectedProduct=products.find(p=>p.id===productId);
   const selectedFactory=factories.find(p=>p.id===factoryId);
   const productMatches=selectedProduct && selectedProduct.name===productName.trim() && CM_DEPARTMENTS.every(d=>selectedProduct.smv[d]===smv[d]);
-  const factoryMatches=selectedFactory && selectedFactory.name===factoryName.trim() && CM_DEPARTMENTS.every(d=>JSON.stringify(selectedFactory.rates[d])===JSON.stringify(sources[d]));
-  const result=calculateDepartmentCm(smv,sources,orderQty,productName,factoryName,productMatches?productId:undefined,factoryMatches?factoryId:undefined);
+  const savedCommon=selectedFactory?getCommonCpmSource(selectedFactory):undefined;
+  const factoryMatches=selectedFactory && activeRates && selectedFactory.name===factoryName.trim() &&
+    (cpmMode==='common'?JSON.stringify(savedCommon)===JSON.stringify(commonSource):!savedCommon) &&
+    CM_DEPARTMENTS.every(d=>JSON.stringify(selectedFactory.rates[d])===JSON.stringify(activeRates[d]));
+  const result=cpmMode==='common'
+    ?calculateCommonDepartmentCm(smv,commonSource,orderQty,productName,factoryName,productMatches?productId:undefined,factoryMatches?factoryId:undefined)
+    :calculateDepartmentCm(smv,sources,orderQty,productName,factoryName,productMatches?productId:undefined,factoryMatches?factoryId:undefined);
 
   const refreshProfiles=()=>{
     try {
@@ -73,6 +83,9 @@ export const SmvCmCosting: React.FC<{
     resetReview();setFactoryId(id);
     const f=factories.find(item=>item.id===id);
     setFactoryName(f?.name??'');
+    const common=f?getCommonCpmSource(f):undefined;
+    setCpmMode(!f||common?'common':'department');
+    setCommonRate(common?toDraft(common):blankRate());
     setRates(f?{cutting:toDraft(f.rates.cutting),sewing:toDraft(f.rates.sewing),finishing:toDraft(f.rates.finishing)}:blankRates());
   };
   const saveProduct=(update:boolean)=>{
@@ -87,7 +100,8 @@ export const SmvCmCosting: React.FC<{
   const saveFactory=(update:boolean)=>{
     resetReview();
     try{
-      const record:FactoryCpmProfile={id:update&&factoryId?factoryId:crypto.randomUUID(),name:factoryName.trim(),rates:sources,updatedAt:new Date().toISOString()};
+      if(!activeRates)throw new Error('Enter a valid common factory CPM.');
+      const record:FactoryCpmProfile={id:update&&factoryId?factoryId:crypto.randomUUID(),name:factoryName.trim(),rates:activeRates,updatedAt:new Date().toISOString(),...(cpmMode==='common'?{commonCpmSource:commonSource}:{})};
       setFactories(saveCmProfile(localStorage,FACTORY_CPM_KEY,validFactoryProfile,record));setFactoryId(record.id);setNotice('Factory CPM profile saved to workspace.');
     }catch(e){setError(errorText(e))}
   };
@@ -104,7 +118,18 @@ export const SmvCmCosting: React.FC<{
   const changeRate=(department:CmDepartment,key:keyof RateDraft,value:string)=>{resetReview();setRates(prev=>({...prev,[department]:{...prev[department],[key]:value}}))};
   const editOperation=(index:number,patch:Partial<DepartmentOperation>)=>{resetReview();setOps(prev=>prev.map((r,i)=>i===index?{...r,...patch}:r))};
   const canSaveProduct=!!productName.trim()&&CM_DEPARTMENTS.every(d=>Number.isFinite(smv[d])&&smv[d]>0);
-  const canSaveFactory=!!factoryName.trim()&&CM_DEPARTMENTS.every(d=>!!calculateSmvCm(1,sources[d],1));
+  const canSaveFactory=!!factoryName.trim()&&!!activeRates&&CM_DEPARTMENTS.every(d=>!!calculateSmvCm(1,activeRates[d],1));
+  const changeCommon=(key:keyof RateDraft,value:string)=>{resetReview();setCommonRate(prev=>({...prev,[key]:value}))};
+  const changeMode=(mode:'common'|'department')=>{
+    resetReview();
+    if(mode==='department'&&commonRates)setRates({cutting:toDraft(commonRates.cutting),sewing:toDraft(commonRates.sewing),finishing:toDraft(commonRates.finishing)});
+    if(mode==='common'){
+      // Never silently average unequal rates; the user must enter a common rate.
+      const common=getCommonCpmSource({id:'draft',name:'draft',updatedAt:'',rates:sources});
+      setCommonRate(common?toDraft(common):blankRate());
+    }
+    setCpmMode(mode);
+  };
 
   return <section className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-4 text-slate-800" aria-label="Department CM costing">
     <div><h3 className="text-base font-bold text-teal-900">SMV &amp; Factory CPM — Complete CM Costing</h3>
@@ -141,7 +166,21 @@ export const SmvCmCosting: React.FC<{
       <h4 className="font-semibold text-teal-900 text-sm">Factory CPM master</h4>
       <label className="block text-xs">Saved factory profile<select aria-label="Saved factory CPM profile" className={inputClass} value={factoryId} onChange={e=>loadFactory(e.target.value)}><option value="">New factory</option>{factories.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
       <label className="block text-xs">Factory name<input aria-label="Factory CPM profile name" className={inputClass} value={factoryName} onChange={e=>{resetReview();setFactoryName(e.target.value)}} placeholder="Enter factory name"/></label>
-      {CM_DEPARTMENTS.map(d=><div key={d} className="border border-slate-200 rounded-md p-3 space-y-2">
+      <label className="block text-xs font-medium">Factory CPM method<select aria-label="Factory CPM method" className={inputClass} value={cpmMode} onChange={e=>changeMode(e.target.value as 'common'|'department')}><option value="common">Common factory CPM (all departments)</option><option value="department">Advanced: separate department CPM</option></select></label>
+      {cpmMode==='common'?<div className="border border-teal-200 bg-teal-50 rounded-md p-3 space-y-2">
+        <div className="flex justify-between items-center gap-2"><strong className="text-sm text-teal-900">Common factory CPM</strong><span className="text-xs text-teal-800 font-mono">{commonRates?amount((commonRates.cutting as {cpm:number}).cpm,6)+'/standard min':'—'}</span></div>
+        <select aria-label="Common CPM basis" value={commonRate.basis} className={inputClass} onChange={e=>changeCommon('basis',e.target.value)}>
+          <option value="standard">USD per standard minute (efficiency included)</option>
+          <option value="available">USD per available minute (efficiency excluded)</option>
+          <option value="daily">Calculate from combined factory daily cost</option>
+        </select>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {commonRate.basis!=='daily'?field('Common CPM (USD/min)',commonRate.cpm,v=>changeCommon('cpm',v)):
+            <>{field('Combined daily CM cost (USD)',commonRate.dailyCost,v=>changeCommon('dailyCost',v))}{field('Combined direct workers',commonRate.workers,v=>changeCommon('workers',v))}{field('Net hours/day',commonRate.netHours,v=>changeCommon('netHours',v))}</>}
+          {commonRate.basis!=='standard'&&field('Factory efficiency (%)',commonRate.efficiency,v=>changeCommon('efficiency',v))}
+        </div>
+        <p className="text-xs text-teal-800">One effective CPM × (cutting SMV + sewing SMV + finishing SMV). Enter the combined factory cost and labour minutes once, not separately for each department.</p>
+      </div>:<>{CM_DEPARTMENTS.map(d=><div key={d} className="border border-slate-200 rounded-md p-3 space-y-2">
         <div className="flex justify-between items-center gap-2"><strong className="text-xs">{names[d]} CPM</strong><span className="text-xs text-teal-800 font-mono">{(()=>{const r=calculateSmvCm(1,sources[d],1);return r?amount(r.effectiveCpm,6)+'/standard min':'—'})()}</span></div>
         <select aria-label={names[d]+' CPM basis'} value={rates[d].basis} onChange={e=>changeRate(d,'basis',e.target.value)} className={inputClass}>
           <option value="standard">USD per standard minute (efficiency included)</option>
@@ -154,12 +193,12 @@ export const SmvCmCosting: React.FC<{
           {rates[d].basis!=='standard'&&field(names[d]+' efficiency (%)',rates[d].efficiency,v=>changeRate(d,'efficiency',v))}
         </div>
       </div>)}
-      <button type="button" className={buttonClass} disabled={rates.sewing.basis!=='standard'||!calculateSmvCm(1,sources.sewing,1)} onClick={()=>{resetReview();setRates(prev=>({...prev,cutting:{...prev.cutting,basis:'standard',cpm:prev.sewing.cpm},finishing:{...prev.finishing,basis:'standard',cpm:prev.sewing.cpm}}))}}>Use sewing's standard-minute CPM for all departments</button>
+      </>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className={buttonClass} disabled={!canSaveFactory} onClick={()=>saveFactory(false)}>Save new factory CPM</button>
         {factoryId&&<><button type="button" className={buttonClass} disabled={!canSaveFactory} onClick={()=>saveFactory(true)}>Update selected factory</button><button type="button" className="text-red-700 text-xs" onClick={()=>removeProfile('factory')}>Delete selected factory</button></>}
       </div>
-      <p className="text-xs text-slate-500">Standard-minute CPM already includes efficiency. Otherwise divide available-minute CPM by efficiency. For daily cost, use only that department's non-overlapping costs; allocate shared overhead once.</p>
+      <p className="text-xs text-slate-500">Standard-minute CPM already includes efficiency. Otherwise divide available-minute CPM by efficiency. For daily cost, include only the relevant combined or department costs. Allocate shared overhead once; do not repeat it in Other Cost.</p>
     </div>
     {notice&&<p role="status" className="rounded bg-emerald-100 p-2 text-xs text-emerald-900">{notice}</p>}
     {error&&<p role="alert" className="rounded bg-red-50 p-2 text-xs text-red-800">{error}</p>}
@@ -167,7 +206,7 @@ export const SmvCmCosting: React.FC<{
       <h4 className="font-bold text-teal-900 text-sm">Department CM breakdown</h4>
       <div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead className="bg-slate-50 text-slate-700"><tr><th className="p-2">Department</th><th className="p-2 text-right">SMV</th><th className="p-2 text-right">Effective CPM</th><th className="p-2 text-right">CM / pc</th></tr></thead><tbody>
       {CM_DEPARTMENTS.map(d=>{const r=result.departmentBreakdown.departments[d];return <tr className="border-b border-slate-100 font-mono" key={d}><td className="p-2 font-sans">{names[d]}</td><td className="p-2 text-right">{r.smv.toFixed(3)}</td><td className="p-2 text-right">{amount(r.effectiveCpm,6)}</td><td className="p-2 text-right">{amount(r.cmPerPiece)}</td></tr>})}
-      </tbody><tfoot><tr className="font-bold text-teal-900"><td className="p-2">Total CM</td><td className="p-2 text-right">{result.smv.toFixed(3)}</td><td className="p-2 text-right text-xs">Weighted: {amount(result.effectiveCpm,6)}</td><td className="p-2 text-right" data-testid="department-total-cm">{amount(result.cmPerPiece)}</td></tr></tfoot></table></div>
+      </tbody><tfoot><tr className="font-bold text-teal-900"><td className="p-2">Total CM</td><td className="p-2 text-right">{result.smv.toFixed(3)}</td><td className="p-2 text-right text-xs">{cpmMode==='common'?'Common: ':'Weighted: '}{amount(result.effectiveCpm,6)}</td><td className="p-2 text-right" data-testid="department-total-cm">{amount(result.cmPerPiece)}</td></tr></tfoot></table></div>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div className="rounded bg-teal-50 p-2"><div className="text-xs text-slate-500">CM / piece</div><strong className="text-lg text-teal-900">{amount(result.cmPerPiece)}</strong></div>
         <div className="rounded bg-slate-50 p-2"><div className="text-xs text-slate-500">CM / dozen</div><strong>{amount(result.cmPerDozen,3)}</strong></div>
@@ -176,6 +215,6 @@ export const SmvCmCosting: React.FC<{
       <p className="text-xs text-slate-600">Current FOB CM: {current===null?'Review required':amount(current)}. Applying replaces the existing CM line. Fabric, trims, washing, print, commercial and other non-overlapping costs remain separate.</p>
       <label className="flex gap-2 items-start text-xs"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I reviewed the product SMV, factory CPM and excluded duplicate costs.</label>
       <button type="button" className="w-full rounded-lg bg-teal-700 px-4 py-2 text-sm text-white font-semibold disabled:opacity-40" disabled={!confirmed||!styleNumber.trim()} onClick={()=>{onApply(result);setNotice('Complete department CM applied to current FOB costing.')}}>Apply total CM to FOB costing</button>
-    </div>:<p role="status" className="text-xs text-slate-600">Select or enter product and factory names, positive SMV and valid CPM for all three departments, and a positive whole-piece order quantity.</p>}
+    </div>:<p role="status" className="text-xs text-slate-600">Select or enter product and factory names, positive SMV for all three departments and a valid common or departmental CPM, and a positive whole-piece order quantity.</p>}
   </section>;
 };

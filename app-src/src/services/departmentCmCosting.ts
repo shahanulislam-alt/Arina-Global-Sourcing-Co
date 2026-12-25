@@ -17,12 +17,14 @@ export interface FactoryCpmProfile {
   name: string;
   updatedAt: string;
   rates: DepartmentValues<CpmSource>;
+  commonCpmSource?: CpmSource; // Saved once; rates contain only effective standard-minute allocations in common mode.
 }
 export interface DepartmentCmBreakdown {
   productName: string;
   factoryName: string;
   productProfileId?: string;
   factoryProfileId?: string;
+  commonCpmSource?: CpmSource;
   departments: DepartmentValues<{
     smv: number;
     source: CpmSource;
@@ -81,6 +83,36 @@ export function calculateDepartmentCm(
   };
 }
 
+// A shared factory CPM is derived once, then allocated to each department's SMV.
+export function expandCommonCpm(source: CpmSource): DepartmentValues<CpmSource> | null {
+  if (!source || !['standard','available','daily'].includes(source.basis)) return null;
+  const result=calculateSmvCm(1,source,1);
+  if (!result) return null;
+  const rate={basis:'standard' as const,cpm:result.effectiveCpm};
+  return {cutting:{...rate},sewing:{...rate},finishing:{...rate}};
+}
+export function calculateCommonDepartmentCm(
+  smv: DepartmentValues<number>, source: CpmSource, quantity: number, productName: string, factoryName: string,
+  productProfileId?: string, factoryProfileId?: string,
+): DepartmentCmResult | null {
+  const rates=expandCommonCpm(source);
+  if (!rates) return null;
+  const result=calculateDepartmentCm(smv,rates,quantity,productName,factoryName,productProfileId,factoryProfileId);
+  if (!result) return null;
+  return {...result,departmentBreakdown:{...result.departmentBreakdown,commonCpmSource:{...source}}};
+}
+
+// Legacy profiles with identical standard-minute CPMs can open in common mode without changing their cost.
+export function getCommonCpmSource(profile: FactoryCpmProfile): CpmSource | undefined {
+  if (profile.commonCpmSource) return profile.commonCpmSource;
+  const first=profile.rates.cutting;
+  if (first.basis==='standard' && CM_DEPARTMENTS.every(d=>{
+    const rate=profile.rates[d];
+    return rate.basis==='standard' && rate.cpm===first.cpm;
+  })) return first;
+  return undefined;
+}
+
 // Reusable profile masters use the application's existing arina_ workspace sync and backup.
 export const PRODUCT_SMV_KEY='arina_product_smv_profiles_v1';
 export const FACTORY_CPM_KEY='arina_factory_cpm_profiles_v1';
@@ -98,10 +130,13 @@ export function validProductProfile(p: any): p is ProductSmvProfile {
   return true;
 }
 export function validFactoryProfile(p: any): p is FactoryCpmProfile {
-  return validMeta(p) && !!p.rates && CM_DEPARTMENTS.every(d=>{
+  if (!(validMeta(p) && !!p.rates && CM_DEPARTMENTS.every(d=>{
     const rate=p.rates[d];
     return rate && ['standard','available','daily'].includes(rate.basis) && !!calculateSmvCm(1,rate,1);
-  });
+  }))) return false;
+  if (p.commonCpmSource===undefined) return true;
+  const expanded=expandCommonCpm(p.commonCpmSource);
+  return !!expanded && CM_DEPARTMENTS.every(d=>p.rates[d].basis==='standard' && p.rates[d].cpm===(expanded[d] as {cpm:number}).cpm);
 }
 
 type KeyValueStore = Pick<Storage,'getItem'|'setItem'>;

@@ -689,7 +689,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <SmvCmCosting key={styleNumber} styleNumber={styleNumber} orderQty={orderQty}
+              <SmvCmCosting key={styleNumber} styleNumber={styleNumber} orderQty={orderQty} onQuantityChange={setOrderQty}
                 current={staleSmv || isManualMakingOverride ? null : sewingCost}
                 onApply={result => {
                   setSewingCost(result.cmPerPiece);
@@ -698,7 +698,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   setHasSaved(false);
                   setQuoteError('');
                 }} />
-              {appliedSmv && !staleSmv && !isManualMakingOverride && <p className="text-xs text-teal-800 bg-teal-50 rounded p-2">Applied: {appliedSmv.result.departmentBreakdown.productName} • {appliedSmv.result.departmentBreakdown.factoryName} — Cutting ${appliedSmv.result.departmentBreakdown.departments.cutting.cmPerPiece.toFixed(4)} + Sewing ${appliedSmv.result.departmentBreakdown.departments.sewing.cmPerPiece.toFixed(4)} + Finishing ${appliedSmv.result.departmentBreakdown.departments.finishing.cmPerPiece.toFixed(4)}.</p>}
+              {appliedSmv && !staleSmv && !isManualMakingOverride && <p className="text-xs text-teal-800 bg-teal-50 rounded p-2">Applied: {appliedSmv.result.departmentBreakdown.productName} — Total CM ${appliedSmv.result.cmPerPiece.toFixed(4)}/pc.</p>}
               {/* Sewing Cost */}
               <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
                 <div>

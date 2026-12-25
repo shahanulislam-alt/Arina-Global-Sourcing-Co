@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateDepartmentCm, departmentSmvFromOperations, readCmProfiles, saveCmProfile, deleteCmProfile, validFactoryProfile, validProductProfile, PRODUCT_SMV_KEY, FACTORY_CPM_KEY } from '../src/services/departmentCmCosting.ts';
+import { calculateDepartmentCm, calculateCommonDepartmentCm, expandCommonCpm, getCommonCpmSource, departmentSmvFromOperations, readCmProfiles, saveCmProfile, deleteCmProfile, validFactoryProfile, validProductProfile, PRODUCT_SMV_KEY, FACTORY_CPM_KEY } from '../src/services/departmentCmCosting.ts';
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}`);
 const smv={cutting:2,sewing:13.2,finishing:3};
 const std=cpm=>({basis:'standard',cpm});
@@ -56,4 +56,36 @@ test('reusable profile masters support reload, update, duplicate prevention and 
   storage.setItem(PRODUCT_SMV_KEY,'invalid');
   assert.throws(()=>saveCmProfile(storage,PRODUCT_SMV_KEY,validProductProfile,product));
   assert.equal(storage.getItem(PRODUCT_SMV_KEY),'invalid');
+});
+
+test('common factory CPM is applied once to every department and summed',()=>{
+  const r=calculateCommonDepartmentCm(smv,std(0.04),5000,'Polo','Factory B');
+  close(r.departmentBreakdown.departments.cutting.cmPerPiece,0.08);
+  close(r.departmentBreakdown.departments.sewing.cmPerPiece,0.528);
+  close(r.departmentBreakdown.departments.finishing.cmPerPiece,0.12);
+  close(r.cmPerPiece,0.728);close(r.cmPerDozen,8.736);close(r.orderCm,3640);
+  assert.deepEqual(r.departmentBreakdown.commonCpmSource,std(0.04));
+});
+test('common combined daily cost and raw CPM derive efficiency once, without duplicating a daily cost',()=>{
+  const source={basis:'daily',dailyCost:720,workers:40,netHours:8,efficiencyPct:75};
+  const r=calculateCommonDepartmentCm(smv,source,5000,'Polo','Factory B');
+  close(r.cmPerPiece,0.91);
+  assert.deepEqual(r.departmentBreakdown.commonCpmSource,source);
+  for(const d of Object.values(r.departmentBreakdown.departments)) {
+    close(d.effectiveCpm,0.05);assert.equal(d.source.basis,'standard');assert.equal(d.dailyCapacity,undefined);
+  }
+  close(calculateCommonDepartmentCm(smv,{basis:'available',cpm:0.04,efficiencyPct:80},5000,'Polo','Factory B').cmPerPiece,0.91);
+  assert.equal(calculateCommonDepartmentCm(smv,{basis:'available',cpm:0.04,efficiencyPct:0},5000,'Polo','Factory B'),null);
+});
+test('common factory profile preserves original cost basis and legacy department profiles remain valid',()=>{
+  const commonCpmSource={basis:'available',cpm:0.032,efficiencyPct:80};
+  const profile={id:'shared',name:'Factory B',updatedAt:'2026-12-26',rates:expandCommonCpm(commonCpmSource),commonCpmSource};
+  assert.ok(validFactoryProfile(profile));assert.deepEqual(getCommonCpmSource(profile),commonCpmSource);
+  const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};
+  saveCmProfile(storage,FACTORY_CPM_KEY,validFactoryProfile,profile);
+  assert.deepEqual(readCmProfiles(storage,FACTORY_CPM_KEY,validFactoryProfile),[profile]);
+  assert.equal(validFactoryProfile({...profile,rates}),false);
+  const legacy={id:'legacy',name:'Factory A',updatedAt:'2026-12-26',rates};
+  assert.ok(validFactoryProfile(legacy));assert.equal(getCommonCpmSource(legacy),undefined);
+  assert.deepEqual(getCommonCpmSource({...legacy,rates:expandCommonCpm(std(0.04))}),std(0.04));
 });

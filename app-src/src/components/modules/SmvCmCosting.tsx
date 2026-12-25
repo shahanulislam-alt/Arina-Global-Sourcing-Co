@@ -11,7 +11,7 @@ export const SmvCmCosting:React.FC<{styleNumber:string;orderQty:number;current:n
  const cls='block w-full rounded border border-slate-300 bg-white p-2 mt-1';
  return <section aria-label="Quick CM costing" className="rounded-xl border border-teal-200 bg-teal-50 p-4 space-y-3">
  <h3 className="font-bold text-teal-900">Product SMV &amp; CM Costing</h3>
- <label className="block">Select product<select className={cls} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Choose product</option>{starterSmv.map(r=><option key={r[0]} value={r[0]}>{r[0]}</option>)}</select></label>
+ <label className="block">Select product<select className={cls} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Choose product</option>{starterSmv.map(r=><option key={r[0]} value={r[0]}>{r[0]} — {(r[1]+r[2]+r[3]).toFixed(2)} SMV</option>)}</select></label>
  <div className="bg-white rounded p-3">Product SMV (automatic): <strong>{p?(p[1]+p[2]+p[3]).toFixed(2)+' min':'—'}</strong></div>
  <label className="block">Factory CPM (USD/min)<input className={cls} type="number" min="0" step="any" value={cpm} onChange={e=>setCpm(e.target.value)}/></label>
  <label className="block">Efficiency (%)<input className={cls} type="number" min="1" max="100" step="any" value={eff} onChange={e=>setEff(e.target.value)}/></label>

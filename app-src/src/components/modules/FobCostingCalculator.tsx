@@ -166,7 +166,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   // FOB quote estimate: base cost plus the requested 5% uplift. This is not a profit guarantee.
   const calculatedFOBPerPc = totalCostPerPc * (1 + upliftPct / 100);
-  const calculatedFOBPerDoz = calculatedFOBPerPc * 12;
+  const calculatedFOBPerDoz = Number(calculatedFOBPerPc.toFixed(2)) * 12;
 
   // Order Totals
   const {totalUSD: totalOrderValueUSD} = buyerAmounts(calculatedFOBPerPc,orderQty);

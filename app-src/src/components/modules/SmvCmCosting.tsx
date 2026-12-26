@@ -10,7 +10,7 @@ export const SmvCmCosting:React.FC<{styleNumber:string;orderQty:number;current:n
  const cls='block w-full rounded border border-slate-300 bg-white p-2 mt-1';
  return <section aria-label="Quick CM costing" className="rounded-xl border border-teal-200 bg-teal-50 p-4 space-y-3">
  <h3 className="font-bold text-teal-900">Product SMV &amp; CM Costing</h3>
- <label className="block">Select product<select className={cls} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Choose product</option>{[...new Set(PRODUCT_SMV_CATALOGUE.map(r=>r.family))].map(family=><optgroup key={family} label={family}>{PRODUCT_SMV_CATALOGUE.filter(r=>r.family===family).map(r=><option key={r.id} value={r.id}>{r.name} — {r.smv===null?'SMV not set':r.smv.toFixed(2)+' SMV'}</option>)}</optgroup>)}</select></label>
+ <label className="block">Select product<select aria-label="Select product" className={cls} value={product} onChange={e=>setProduct(e.target.value)}><option value="">Choose product</option>{[...new Set(PRODUCT_SMV_CATALOGUE.map(r=>r.family))].map(family=><optgroup key={family} label={family}>{PRODUCT_SMV_CATALOGUE.filter(r=>r.family===family).map(r=><option key={r.id} value={r.id}>{r.name} — {r.smv===null?'SMV not set':r.smv.toFixed(2)+' SMV'}</option>)}</optgroup>)}</select></label>
  <div className="bg-white rounded p-3">Product SMV (automatic): <strong>{p?.smv!=null?p.smv.toFixed(2)+' min':'—'}</strong></div>
  <label className="block">Factory CPM (USD/min)<input className={cls} type="number" min="0" step="any" value={cpm} onChange={e=>setCpm(e.target.value)}/></label>
  <label className="block">Efficiency (%)<input className={cls} type="number" min="1" max="100" step="any" value={eff} onChange={e=>setEff(e.target.value)}/></label>

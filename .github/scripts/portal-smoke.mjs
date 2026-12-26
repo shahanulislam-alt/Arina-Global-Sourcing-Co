@@ -69,14 +69,19 @@ try {
     if(label==='Costing (Knit/Woven/Sweater)'){
  const panel=main.getByRole('region',{name:'Quick CM costing'});
  const product=panel.getByLabel('Select product',{exact:true});
- assert.ok(await product.locator('option').count()>=13);
- await product.selectOption('Crewneck sweatshirt');
+ assert.ok(await product.locator('option').count()>=89);
+ await product.selectOption('sweatshirt_crew');
  await panel.getByLabel('Factory CPM (USD/min)',{exact:true}).fill('0.04');
  await panel.getByLabel('Efficiency (%)',{exact:true}).fill('65');
  await panel.getByLabel('Order quantity (pcs)',{exact:true}).fill('5000');
  assert.equal((await panel.getByTestId('department-total-cm').textContent()).trim(),'$0.8308');
- await product.selectOption('Polo shirt');
+ await product.selectOption('polo_pique');
  assert.equal((await panel.getByTestId('department-total-cm').textContent()).trim(),'$1.1200');
+ await product.selectOption('cargo_pant');
+ assert.equal((await panel.getByTestId('department-total-cm').textContent()).trim(),'$2.1538');
+ await product.selectOption('fashion:Woven-collar polo');
+ assert.equal((await panel.getByTestId('department-total-cm').textContent()).trim(),'$1.4154');
+ await product.selectOption('polo_pique');
  await panel.getByRole('button',{name:'Apply CM to FOB costing',exact:true}).click();
  const cm=main.getByLabel('CM cost USD per piece',{exact:true});
  assert.ok(Math.abs(Number(await cm.inputValue())-1.12)<1e-9);

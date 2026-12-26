@@ -1,5 +1,5 @@
 import { SmvCmCosting } from './SmvCmCosting';
-import { CM_DEPARTMENTS, type DepartmentCmResult } from '../../services/departmentCmCosting';
+import type { ProductCmResult } from '../../services/productSmvCatalogue';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import React, { useState, useEffect } from 'react';
 import {
@@ -54,7 +54,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   // Itemized Making Cost Elements (in USD per piece)
   const [sewingCost, setSewingCost] = useState<number>(1.25); // Legacy variable name: complete cutting, sewing and finishing CM per piece
-  const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: DepartmentCmResult } | null>(null);
+  const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: ProductCmResult } | null>(null);
   const staleSmv = appliedSmv !== null && appliedSmv.styleNumber !== styleNumber;
   const [accessoriesCost, setAccessoriesCost] = useState<number>(0.65); // Accessories cost (labels, buttons, thread, polybag, carton)
   const [otherCost, setOtherCost] = useState<number>(0.25); // Other cost (overhead, rejection/defect allowance, inspection)
@@ -298,7 +298,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         efficiencyPct: appliedSmv.result.efficiencyPct,
         additionalCmPerPiece: appliedSmv.result.additionalCmPerPiece,
         cmPerPiece: appliedSmv.result.cmPerPiece,
-        departmentBreakdown: appliedSmv.result.departmentBreakdown,
+        productId: appliedSmv.result.productId,
+        productName: appliedSmv.result.productName,
       }} : {}),
       accessoriesCostPerPc: accessoriesCost,
       otherCostPerPc: otherCost,
@@ -336,13 +337,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         `Total CM (Cutting + Sewing + Finishing): $${sewingCost.toFixed(4)} / pc | $${(sewingCost * 12).toFixed(3)} / doz`,
         ...(!isManualMakingOverride && appliedSmv ? [
           `SMV per piece: ${appliedSmv.result.smv.toFixed(3)} min`,
-          `Product profile: ${appliedSmv.result.departmentBreakdown.productName.replace(/[\r\n,]/g,' ')}`,
-          `Factory profile: ${appliedSmv.result.departmentBreakdown.factoryName.replace(/[\r\n,]/g,' ')}`,
-          `Weighted effective CPM USD per standard minute: ${appliedSmv.result.effectiveCpm.toFixed(6)}`,
-          ...CM_DEPARTMENTS.map(d => {
-            const row=appliedSmv.result.departmentBreakdown.departments[d];
-            return `${d}: SMV ${row.smv.toFixed(3)} min | CPM ${row.effectiveCpm.toFixed(6)} USD/standard min | CM ${row.cmPerPiece.toFixed(4)} USD/pc | basis ${row.source.basis}`;
-          }),
+          `Product profile: ${appliedSmv.result.productName.replace(/[\r\n,]/g,' ')}`,
+          `Factory available-minute CPM: ${appliedSmv.result.availableCpm?.toFixed(6)} USD/min`,
+          `Factory efficiency: ${appliedSmv.result.efficiencyPct}%`,
+          `Effective CPM USD per standard minute: ${appliedSmv.result.effectiveCpm.toFixed(6)}`,
         ] : []),
         `Accessories Cost (Trims & Pkg): $${accessoriesCost.toFixed(3)} / pc | $${(accessoriesCost * 12).toFixed(2)} / doz`,
         `Print / Embroidery Cost: $${printEmbroideryCost.toFixed(3)} / pc | $${(printEmbroideryCost * 12).toFixed(2)} / doz`,
@@ -698,7 +696,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   setHasSaved(false);
                   setQuoteError('');
                 }} />
-              {appliedSmv && !staleSmv && !isManualMakingOverride && <p className="text-xs text-teal-800 bg-teal-50 rounded p-2">Applied: {appliedSmv.result.departmentBreakdown.productName} — Total CM ${appliedSmv.result.cmPerPiece.toFixed(4)}/pc.</p>}
+              {appliedSmv && !staleSmv && !isManualMakingOverride && <p className="text-xs text-teal-800 bg-teal-50 rounded p-2">Applied: {appliedSmv.result.productName} — Total CM ${appliedSmv.result.cmPerPiece.toFixed(4)}/pc.</p>}
               {/* Sewing Cost */}
               <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
                 <div>

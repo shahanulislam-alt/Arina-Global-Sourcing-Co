@@ -69,7 +69,10 @@ try {
     if(label==='Costing (Knit/Woven/Sweater)'){
  const panel=main.getByRole('region',{name:'Quick CM costing'});
  const product=panel.getByLabel('Select product',{exact:true});
- assert.ok(await product.locator('option').count()>=89);
+ await product.waitFor({state:'visible'});
+ await product.locator('option[value="polo_pique"]').waitFor({state:'attached'});
+ const productCount=await product.locator('option').count();
+ assert.ok(productCount>=89, 'Expected 88 products plus placeholder, found '+productCount);
  await product.selectOption('sweatshirt_crew');
  await panel.getByLabel('Factory CPM (USD/min)',{exact:true}).fill('0.04');
  await panel.getByLabel('Efficiency (%)',{exact:true}).fill('65');

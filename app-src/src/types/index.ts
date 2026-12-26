@@ -313,6 +313,8 @@ export interface FobCostingSheet {
   sewingCostPerPc?: number;
   // Inputs captured when an SMV/CPM result was applied to the itemized CM line.
   smvCm?: {
+    productId?: string;
+    productName?: string;
     smv: number;
     basis: 'standard' | 'available' | 'daily';
     effectiveCpm: number;

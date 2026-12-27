@@ -5,7 +5,9 @@ import {
   Clock,
   ShieldCheck,
   Sparkles,
+  Images,
 } from 'lucide-react';
+import { CategoryAlbumGallery } from './CategoryAlbumGallery';
 import { ProductCategorySpec } from '../../data/websiteCatalogData';
 import { INITIAL_PRODUCT_SLIDES, BuyerProductSlideData } from '../../data/productSlidesData';
 
@@ -116,6 +118,16 @@ export const ProductCategoryModal: React.FC<ProductCategoryModalProps> = ({
                   Departments: {category.departmentScope}
                 </p>
 
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('category-product-album')?.scrollIntoView({ block: 'start' })}
+                  className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#163b30] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#224d3e]"
+                >
+                  <Images className="h-4 w-4" aria-hidden="true" />
+                  View all product presentations
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
                 {/* Lead Time Metric */}
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border border-[#dce3db] bg-white p-3">
@@ -186,6 +198,13 @@ export const ProductCategoryModal: React.FC<ProductCategoryModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* All available album presentations, directly within the category detail page */}
+          <CategoryAlbumGallery
+            key={category.id}
+            category={category}
+            onRequestQuote={onRequestQuote}
+          />
 
           {/* Curated Lookbook Styles */}
           {relatedSlides.length > 0 && (

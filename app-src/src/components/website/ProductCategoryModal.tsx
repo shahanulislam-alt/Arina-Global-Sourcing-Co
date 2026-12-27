@@ -1,15 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   X,
   ArrowRight,
   Clock,
   ShieldCheck,
-  Sparkles,
   Images,
 } from 'lucide-react';
 import { CategoryAlbumGallery } from './CategoryAlbumGallery';
 import { ProductCategorySpec } from '../../data/websiteCatalogData';
-import { INITIAL_PRODUCT_SLIDES, BuyerProductSlideData } from '../../data/productSlidesData';
 
 interface ProductCategoryModalProps {
   category: ProductCategorySpec | null;
@@ -22,11 +20,8 @@ export const ProductCategoryModal: React.FC<ProductCategoryModalProps> = ({
   onClose,
   onRequestQuote,
 }) => {
-  const [selectedSlide, setSelectedSlide] = useState<BuyerProductSlideData | null>(null);
-
   useEffect(() => {
     if (!category) return;
-    setSelectedSlide(null);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -35,11 +30,6 @@ export const ProductCategoryModal: React.FC<ProductCategoryModalProps> = ({
   }, [category, onClose]);
 
   if (!category) return null;
-
-  const relatedSlides = INITIAL_PRODUCT_SLIDES.filter((s) =>
-    category.relatedSlideIds.includes(s.id)
-  );
-  const activeLookbook = selectedSlide || relatedSlides[0] || null;
 
   return (
     <div
@@ -206,123 +196,6 @@ export const ProductCategoryModal: React.FC<ProductCategoryModalProps> = ({
             onRequestQuote={onRequestQuote}
           />
 
-          {/* Curated Lookbook Styles */}
-          {relatedSlides.length > 0 && (
-            <div className="rounded-2xl border border-[#dce3db] bg-white p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#668046]">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Curated SS28 Lookbook Reference Styles
-                  </span>
-                  <h3 className="mt-1 font-serif text-xl text-[#163b30]">
-                    Inspect sample silhouettes in this category
-                  </h3>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {relatedSlides.map((slide) => {
-                    const isSelected = activeLookbook?.id === slide.id;
-                    return (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => setSelectedSlide(slide)}
-                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                          isSelected
-                            ? 'bg-[#163b30] text-white'
-                            : 'border border-[#cdd7cc] bg-[#f6f7f1] text-[#163b30] hover:bg-[#e8ede3]'
-                        }`}
-                      >
-                        {slide.styleNumber} · {slide.productName}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {activeLookbook && (
-                <div className="mt-5 grid grid-cols-1 gap-5 border-t border-[#ebf0ea] pt-5 md:grid-cols-12">
-                  <div className="md:col-span-5 grid grid-cols-2 gap-3">
-                    <div className="overflow-hidden rounded-xl border border-[#dce3db] bg-[#f6f7f1] aspect-[3/4]">
-                      <img
-                        src={activeLookbook.modelPhotoUrl}
-                        alt={`${activeLookbook.productName} editorial model view`}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                    <div className="overflow-hidden rounded-xl border border-[#dce3db] bg-[#f6f7f1] aspect-[3/4]">
-                      <img
-                        src={activeLookbook.productPhotoUrl}
-                        alt={`${activeLookbook.productName} standalone product view`}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  </div>
-                  <div className="md:col-span-7 flex flex-col justify-between space-y-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-[#e8ede3] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#163b30]">
-                          {activeLookbook.styleNumber}
-                        </span>
-                        <span className="rounded-full bg-[#f6f7f1] border border-[#dce3db] px-2.5 py-0.5 text-[10px] font-semibold text-[#52615a]">
-                          {activeLookbook.department} · {activeLookbook.season}
-                        </span>
-                      </div>
-                      <h4 className="mt-2 font-serif text-2xl text-[#163b30]">
-                        {activeLookbook.productName}
-                      </h4>
-                      <dl className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                        <div className="rounded-lg bg-[#f6f7f1] p-2.5">
-                          <dt className="font-bold text-[#65736c]">Fabrication</dt>
-                          <dd className="mt-0.5 font-semibold text-[#17231f]">
-                            {activeLookbook.fabrication}
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-[#f6f7f1] p-2.5">
-                          <dt className="font-bold text-[#65736c]">Fit &amp; Size Run</dt>
-                          <dd className="mt-0.5 font-semibold text-[#17231f]">
-                            {activeLookbook.fit} ({activeLookbook.sizeRange})
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-[#f6f7f1] p-2.5 sm:col-span-2">
-                          <dt className="font-bold text-[#65736c]">Key Details</dt>
-                          <dd className="mt-0.5 text-[#17231f]">{activeLookbook.details}</dd>
-                        </div>
-                      </dl>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                      <div className="flex items-center gap-2">
-                        {activeLookbook.colorOptions.map((color) => (
-                          <span
-                            key={color.name}
-                            title={color.name}
-                            className="h-5 w-5 rounded-full border border-black/15"
-                            style={{ backgroundColor: color.hex }}
-                          />
-                        ))}
-                        <span className="text-[11px] text-[#65736c]">
-                          {activeLookbook.colorOptions.length} colourways
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onRequestQuote(
-                            category.title,
-                            `Interested in ${activeLookbook.styleNumber} (${activeLookbook.productName}) — ${activeLookbook.fabrication}.`
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#163b30] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[#224d3e]"
-                      >
-                        <span>Request Sample / Quote for {activeLookbook.styleNumber}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Footer Action Bar */}

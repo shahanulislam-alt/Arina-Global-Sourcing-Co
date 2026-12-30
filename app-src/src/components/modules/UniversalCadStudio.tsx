@@ -54,6 +54,7 @@ import {
 } from '../../services/cad/productTaxonomy';
 import {
   analyzeGarmentDesignImages,
+  resolveCatalogImageDataUrl,
   SEWFORMER_LICENSE_AUDIT,
 } from '../../services/cad/garmentVisionAnalyzer';
 import {
@@ -2592,7 +2593,7 @@ function FabricReview({images, chart, block}: {
       const res = await fetch('/api/cad-universal/vision-spec', {
         method:'POST', headers, signal: AbortSignal.timeout(90000),
         body:JSON.stringify({
-          images: images.slice(0, 6).map(({dataUrl,angle}) => ({dataUrl,angle})),
+          images: await Promise.all(images.slice(0, 6).map(async ({dataUrl,angle}) => ({dataUrl:await resolveCatalogImageDataUrl(dataUrl),angle}))),
           fabricReview: {block, baseSize:chart.baseSize, sizes:chart.sizeColumns,
             rows:chart.rows.map(({description,unit,measurementBasis,valuesBySize}) =>
               ({description,unit,measurementBasis,valuesBySize}))}

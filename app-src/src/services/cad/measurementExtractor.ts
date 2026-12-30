@@ -159,6 +159,18 @@ export function mapDescriptionToCanonicalParam(description: string): {
   if (d.includes('collar length') || d.includes('collar circumference')) {
     return { param: 'collarLengthMm', confidence: 0.92 };
   }
+  // Rise descriptions may include waistband reference points; resolve the primary POM first.
+  if (/\bfront rise\b/.test(part) || /\brise front\b/.test(part)) {
+    return { param: 'frontRiseMm', confidence: 0.94 };
+  }
+  if (/\bback rise\b/.test(part) || /\brise back\b/.test(part)) {
+    return { param: 'backRiseMm', confidence: 0.94 };
+  }
+  // Pocket placement and individual leg-panel widths are not body widths.
+  // Preserve these POMs for manual review rather than assigning an unrelated geometry parameter.
+  if (/\bpocket placement\b/.test(part) || /\b(?:leg|side) panel\b/.test(part)) {
+    return { param: 'unmapped', confidence: 0.25 };
+  }
   if (d.includes('waistband height') || d.includes('bottom rib height')) {
     return { param: 'waistbandHeightMm', confidence: 0.91 };
   }
@@ -194,12 +206,6 @@ export function mapDescriptionToCanonicalParam(description: string): {
   }
   if (d.includes('outseam') || d.includes('side seam length')) {
     return { param: 'outseamMm', confidence: 0.91 };
-  }
-  if (d.includes('front rise')) {
-    return { param: 'frontRiseMm', confidence: 0.94 };
-  }
-  if (d.includes('back rise')) {
-    return { param: 'backRiseMm', confidence: 0.94 };
   }
   if (d.includes('hood height')) {
     return { param: 'hoodHeightMm', confidence: 0.93 };
@@ -416,7 +422,11 @@ export function extractRowsFromTabularGrid(params: {
       }
 
       // Preserve row even if values are partially missing, as long as it looks like a measurement row
-      if (!hasAnyNumericValue && !rawCode.match(/pom|m\d/i)) {
+      const hasExplicitPendingValue = Object.values(rawValuesBySize).some(
+        value => /^(?:TBC|TBD|to be confirmed|pending)$/i.test(value)
+      );
+      if (!hasAnyNumericValue && !rawCode.match(/pom|m\d/i) &&
+          !(rawCode && rawDesc && hasExplicitPendingValue)) {
         continue;
       }
 
@@ -702,8 +712,15 @@ export function repairCustomerChart(chart: MeasurementExtractionResult, critical
   const rows = chart.rows.map(row => {
     if (row.mappingConfidence === 1) return row;
     const next = mapDescriptionToCanonicalParam(row.description);
-    if (next.param === 'unmapped' || next.param === row.mappedParam) return row;
-    if (row.mappedParam !== 'unmapped' && !(row.mappedParam === 'halfChestMm' &&
+    if (next.param === row.mappedParam) return row;
+    const correctRise = row.mappedParam === 'waistHalfMm' &&
+      (next.param === 'frontRiseMm' || next.param === 'backRiseMm');
+    const correctMisclassifiedPart = next.param === 'unmapped' &&
+      /\bpocket placement\b|\b(?:leg|side) panel\b/i.test(row.description.replace(/[-_]+/g,' ')) &&
+      (row.mappedParam === 'waistHalfMm' || row.mappedParam === 'bottomHemWidthMm');
+    if (next.param === 'unmapped' && !correctMisclassifiedPart) return row;
+    if (row.mappedParam !== 'unmapped' && !correctRise && !correctMisclassifiedPart &&
+      !(row.mappedParam === 'halfChestMm' &&
       ['bicepWidthMm','bottomHemWidthMm','sleeveOpeningMm'].includes(next.param))) return row;
     changed++;
     return {...row, mappedParam: next.param, mappingConfidence: next.confidence, isVerified:false};

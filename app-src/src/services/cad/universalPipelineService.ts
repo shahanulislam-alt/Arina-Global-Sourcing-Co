@@ -14,7 +14,7 @@ import {
   WidthComparisonOption,
 } from './universalCadTypes';
 import { findTemplateById, UniversalGarmentTemplate } from './productTaxonomy';
-import { analyzeGarmentDesignImages } from './garmentVisionAnalyzer';
+import { analyzeGarmentDesignImages, resolveCatalogImageDataUrl } from './garmentVisionAnalyzer';
 import { validateCriticalMeasurements } from './measurementExtractor';
 import { validatePatternGeometryAndSeams } from './parametricBlockEngine';
 import { generateAllGradedSizesMm } from './universalGradingEngine';
@@ -47,6 +47,8 @@ export interface RunUniversalPipelineInput {
 export async function executeUniversalCadPipeline(
   input: RunUniversalPipelineInput
 ): Promise<UniversalCadPipelineResult> {
+  // Embed protected catalog image bytes in the generated result for PDF/image exports.
+  input = {...input, images: await Promise.all(input.images.map(async image => ({...image, dataUrl: await resolveCatalogImageDataUrl(image.dataUrl)})))};
   const template: UniversalGarmentTemplate = applyPiecePlan(findTemplateById(input.templateId),input.fabrics,input.piecePlan);
   if(!input.fabrics.length) throw new Error('Add a fabric quality before generating CAD.');
   const steps: UniversalCadPipelineResult['pipelineSteps'] = [];

@@ -158,14 +158,16 @@ interface QueuePieceItem {
   flipX: boolean;
 }
 
-function buildAllowedRotations(piece: UniversalPatternPieceMm, fabric: FabricGroupSpec): number[] {
-  if (piece.grainline.allow90Rotation && fabric.napDirection !== 'One-Way (0 Only)') {
-    return [0, 90, 180, 270];
-  }
-  if (fabric.napDirection === 'One-Way (0 Only)') {
-    return [0];
-  }
-  return [0, 180];
+function buildAllowedRotations(piece: UniversalPatternPieceMm, fabric: FabricGroupSpec, flipX: boolean): number[] {
+  // Marker X is fabric length (warp); marker Y is the usable spread width.
+  // Align the actual mirrored grain vector, not the pattern's local axes.
+  const dx = (piece.grainline.end.x - piece.grainline.start.x) * (flipX ? -1 : 1);
+  const dy = piece.grainline.end.y - piece.grainline.start.y;
+  const normalize = (deg: number) => ((deg % 360) + 360) % 360;
+  const lengthwise = normalize(-Math.atan2(dy, dx) * 180 / Math.PI);
+  if (fabric.napDirection === 'One-Way (0 Only)') return [lengthwise];
+  if (piece.grainline.allow90Rotation) return [lengthwise, normalize(lengthwise + 90), normalize(lengthwise + 180), normalize(lengthwise + 270)];
+  return [lengthwise, normalize(lengthwise + 180)];
 }
 
 function runSingleStrategyNesting(
@@ -193,7 +195,7 @@ function runSingleStrategyNesting(
   for (let idx = 0; idx < orderedQueue.length; idx++) {
     const item = orderedQueue[idx];
     const { piece, size, sizeIndex, flipX } = item;
-    const rotations = buildAllowedRotations(piece, fabric);
+    const rotations = buildAllowedRotations(piece, fabric, flipX);
 
     let bestPlacement: {
       x: number;

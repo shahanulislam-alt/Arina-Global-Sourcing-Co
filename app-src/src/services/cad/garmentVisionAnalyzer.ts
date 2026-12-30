@@ -163,8 +163,8 @@ function inferTemplateFromMetadata(
   };
 }
 
-export async function resolveCatalogImageDataUrl(url: string): Promise<string> {
-  if (!url.startsWith('/api/style-assets/')) return url;
+export async function resolveCatalogImageDataUrl(url?: string): Promise<string | undefined> {
+  if (!url?.startsWith('/api/style-assets/')) return url;
   const response = await fetch(url, {signal: AbortSignal.timeout(15000), cache:'no-store'});
   if (!response.ok) throw new Error('Saved reference image could not be loaded. Retry when connected.');
   const blob = await response.blob();

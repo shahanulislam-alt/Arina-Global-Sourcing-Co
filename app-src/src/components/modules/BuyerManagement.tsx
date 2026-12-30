@@ -206,7 +206,7 @@ export const BuyerManagement: React.FC<BuyerManagementProps> = ({ onNavigate }) 
       officeAddress: formData.officeAddress?.trim() || '',
       headquarters: formData.officeAddress?.trim() || '',
       buyerCategory: formData.buyerCategory || 'Fashion Brand',
-      paymentTerms: formData.paymentTerms || 'L/C at 90 days',
+      paymentTerms: formData.paymentTerms?.trim() || '',
       currency: (formData.currency as any) || 'USD',
       status: (formData.status as BuyerStatus) || 'Active',
       market: formData.market || 'Other',
@@ -602,7 +602,7 @@ export const BuyerManagement: React.FC<BuyerManagementProps> = ({ onNavigate }) 
                       <div className="space-y-1.5 text-slate-700">
                         <div>
                           <span className="text-slate-400 block text-[10px]">Payment Terms:</span>
-                          <span className="font-semibold text-slate-900">{selectedBuyer.paymentTerms || 'L/C at Sight'}</span>
+                          <span className="font-semibold text-slate-900">{selectedBuyer.paymentTerms || 'Not set'}</span>
                         </div>
                         <div>
                           <span className="text-slate-400 block text-[10px]">Trading Currency:</span>

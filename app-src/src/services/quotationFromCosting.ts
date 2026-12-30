@@ -11,6 +11,31 @@ export function buyerAmounts(fob: number, quantity: number) {
   return { fobUnitPrice, totalUSD: cents * quantity / 100 };
 }
 
+const nameKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const NO_TERMS = 'To be confirmed';
+
+/** Buyer Management record for a buyer name. Two records with one name are ambiguous, so neither is used. */
+export function findBuyer(buyers: Buyer[], name: string): { buyer?: Buyer; count: number } {
+  const key = nameKey(name);
+  const matches = key ? buyers.filter(b => !b.isDemo && !b.isArchived && nameKey(b.name) === key) : [];
+  return { buyer: matches.length === 1 ? matches[0] : undefined, count: matches.length };
+}
+
+/**
+ * Terms, contact and address belong to Buyer Management. A quotation not yet sent follows them;
+ * one already sent keeps what the customer received, and `changed` says the record has moved on.
+ */
+export function withBuyerTerms(quote: BuyerQuotation, buyers: Buyer[]) {
+  const { buyer, count } = findBuyer(buyers, quote.buyerName);
+  if (!buyer) return { quote, current: quote, changed: false, count };
+  const current: BuyerQuotation = { ...quote,
+    paymentTerms: buyer.paymentTerms?.trim() || NO_TERMS,
+    buyerContact: buyer.contactPerson?.trim() || quote.buyerContact,
+    buyerAddress: buyer.officeAddress?.trim() || buyer.headquarters?.trim() || quote.buyerAddress };
+  const changed = current.paymentTerms !== quote.paymentTerms || current.buyerContact !== quote.buyerContact || current.buyerAddress !== quote.buyerAddress;
+  return { quote: quote.status === 'Pending' ? current : quote, current, changed, count };
+}
+
 export function quotationFromCosting(input: {
   styleNumber: string; buyerName: string; description: string; fabric: string;
   quantity: number; fob: number; consumption: number; unit: 'kg' | 'yards';
@@ -24,9 +49,7 @@ export function quotationFromCosting(input: {
   if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isFinite(totalUSD) ||
       fobUnitPrice <= 0 || !Number.isFinite(consumption) || consumption <= 0)
     throw new Error('Check the quantity, fabric consumption and FOB price. Each must be positive.');
-  const matches = input.buyers.filter(b => !b.isDemo && !b.isArchived &&
-    b.name.trim().toLowerCase() === buyerName.toLowerCase());
-  const buyer = matches.length === 1 ? matches[0] : undefined;
+  const { buyer } = findBuyer(input.buyers, buyerName);
   const ref = crypto.randomUUID();
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Dhaka' }).format(now);
   const expiry = new Date(date + 'T00:00:00Z');
@@ -36,7 +59,7 @@ export function quotationFromCosting(input: {
     date, validUntil: expiry.toISOString().slice(0,10),
     buyerName, buyerContact: buyer?.contactPerson || '', buyerAddress: buyer?.officeAddress || buyer?.headquarters || '',
     companyName: input.companyName, companyAddress: input.companyAddress,
-    paymentTerms: buyer?.paymentTerms || 'To be confirmed', incoTerms: 'FOB Chittagong',
+    paymentTerms: buyer?.paymentTerms?.trim() || NO_TERMS, incoTerms: 'FOB Chittagong',
     shipmentPort: 'Chittagong, Bangladesh', moq: quantity,
     styles: [{styleNumber, description: input.description.trim() || styleNumber,
       fabric: input.fabric.trim(),

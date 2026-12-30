@@ -225,7 +225,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
     setTemplateId(tpl.id);
-    if (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01') {
+    if (!isCatalogStyle(styleNumber) && (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01')) {
       setStyleNumber(tpl.id==='cargo_pant'?'CG-01':'DEV-'+tpl.id.toUpperCase());
     }
     setPiecePlan({assignments:{},extras:[]});

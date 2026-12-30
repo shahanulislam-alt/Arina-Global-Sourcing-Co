@@ -153,19 +153,19 @@ try {
   await page.getByPlaceholder('e.g. Heavyweight Relaxed Crewneck T-shirt').fill('Persistent style test');
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jw9sAAAAASUVORK5CYII=','base64');
   await page.locator('input[type=file][accept="image/*"]').setInputFiles({name:'front.png',mimeType:'image/png',buffer:png});
-  await page.getByRole('button',{name:'Create Style',exact:true}).waitFor();
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).waitFor();
   // Force local quota failure only for style writes.
   await page.evaluate(()=>{const original=Storage.prototype.setItem; window.restoreStyleQuota=()=>{Storage.prototype.setItem=original}; Storage.prototype.setItem=function(k,v){if(k==='arina_styles_v2')throw new DOMException('Test quota','QuotaExceededError'); return original.call(this,k,v)};});
-  await page.getByRole('button',{name:'Create Style',exact:true}).click();
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'Browser storage is full'}).waitFor();
   assert.equal(await page.getByPlaceholder('e.g. GF-2026-TS10').inputValue(),'PERSIST-TEST-001');
   await page.evaluate(()=>window.restoreStyleQuota());
   rejectWorkspaceSave=true;
-  await page.getByRole('button',{name:'Create Style',exact:true}).click();
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'NOT confirmed in the cloud'}).waitFor({timeout:15000});
   assert.equal(await page.getByPlaceholder('e.g. GF-2026-TS10').inputValue(),'PERSIST-TEST-001');
   rejectWorkspaceSave=false;
-  await page.getByRole('button',{name:'Create Style',exact:true}).click();
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
   await main.getByRole('status').filter({hasText:'Style saved to the platform: PERSIST-TEST-001'}).waitFor({timeout:15000});
   const savedStyles=JSON.parse(workspaceRecords.arina_styles_v2);
   const newStyle=savedStyles.find(s=>s.styleNumber==='PERSIST-TEST-001');

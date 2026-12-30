@@ -31,7 +31,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { NavigationModule } from '../../types';
+import { NavigationModule, GarmentStyle } from '../../types';
+import { catalogTemplateId, catalogFabricDefaults, catalogReferenceImages, readCatalogChart, saveCatalogChart } from '../../services/cad/catalogCadHandoff';
 import {
   CanonicalGeometryParam,
   DepartmentDivision,
@@ -82,6 +83,7 @@ import {
 
 interface UniversalCadStudioProps {
   onNavigate?: (module: NavigationModule) => void;
+  catalogStyle?: GarmentStyle;
 }
 
 type StudioTab = 'vision' | 'measurements' | 'fabrics' | 'patterns' | 'markers' | 'report';
@@ -132,29 +134,38 @@ const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: str
   { value: 'unmapped', label: 'Unmapped (Preserve Only)' },
 ];
 
-export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNavigate }) => {
-  const initialTemplate = findTemplateById('tshirt_basic');
+export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNavigate, catalogStyle }) => {
+  const [savedCatalog] = useState(() => catalogStyle ? readCatalogChart(catalogStyle.id) : null);
+  const initialTemplate = findTemplateById(catalogStyle ? (savedCatalog?.templateId || catalogTemplateId(catalogStyle)) : 'tshirt_basic');
+  const blankCatalogChart = (templateId: string): MeasurementExtractionResult => {
+    const standard = templateToInitialExtraction(templateId);
+    return {...standard, sourceFileName:'No customer chart imported',rows:[],
+      missingCriticalParams:validateCriticalMeasurements([],standard.baseSize,findTemplateById(templateId).criticalMeasurements),
+      extractionWarnings:['Upload the actual customer measurement chart. Standard benchmark measurements are not treated as customer specifications.']};
+  };
+  const initialChart = useMemo(() => catalogStyle ? (savedCatalog ? repairCustomerChart(savedCatalog.chart,initialTemplate.criticalMeasurements).chart : blankCatalogChart(initialTemplate.id)) : templateToInitialExtraction(initialTemplate.id), [catalogStyle,savedCatalog,initialTemplate.id]);
+  const isCatalogStyle = (number: string) => !!catalogStyle && number.trim().toUpperCase()===catalogStyle.styleNumber.trim().toUpperCase();
 
   const [activeTab, setActiveTab] = useState<StudioTab>('vision');
   const [selectedFamily, setSelectedFamily] = useState<UniversalProductFamily | 'All'>('All');
   const [templateId, setTemplateId] = useState<string>(initialTemplate.id);
 
   // Style Meta
-  const [buyerName, setBuyerName] = useState('H&M Hennes & Mauritz GBC');
-  const [styleNumber, setStyleNumber] = useState('AGS-CAD-2026-TS01');
-  const [productDescription, setProductDescription] = useState(initialTemplate.name);
-  const [season, setSeason] = useState('SS27');
-  const [orderQuantity, writeQuantity] = useState<number>(12000);
+  const [buyerName, setBuyerName] = useState(catalogStyle?.buyerName || 'H&M Hennes & Mauritz GBC');
+  const [styleNumber, setStyleNumber] = useState(catalogStyle?.styleNumber || 'AGS-CAD-2026-TS01');
+  const [productDescription, setProductDescription] = useState(catalogStyle?.styleName || catalogStyle?.styleDescription || initialTemplate.name);
+  const [season, setSeason] = useState(catalogStyle?.season || 'SS27');
+  const [orderQuantity, writeQuantity] = useState<number>(catalogStyle ? (Number(catalogStyle.totalOrderQty) || 0) : 12000);
 
   // Vision Images & Options
-  const [images, setImages] = useState<GarmentVisionImageInput[]>([]);
+  const [images, setImages] = useState<GarmentVisionImageInput[]>(() => catalogStyle ? catalogReferenceImages(catalogStyle) : []);
   const [selectedAngle, setSelectedAngle] = useState<GarmentVisionImageInput['angle']>('Front');
   const [useSewFormerAdapter, setUseSewFormerAdapter] = useState(false);
   const [preferRemoteVision, setPreferRemoteVision] = useState(false);
 
   // Measurements
   const [extraction, writeExtraction] = useState<MeasurementExtractionResult>(() =>
-    templateToInitialExtraction(initialTemplate.id)
+    initialChart
   );
   const [pasteText, setPasteText] = useState('');
   const [isPasteOpen, setIsPasteOpen] = useState(false);
@@ -163,16 +174,16 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   // Fabrics & Size Ratios
   const [fabrics, writeFabrics] = useState<FabricGroupSpec[]>(() =>
-    structuredClone(initialTemplate.defaultFabrics)
+    catalogStyle ? catalogFabricDefaults(catalogStyle,initialTemplate.defaultFabrics) : structuredClone(initialTemplate.defaultFabrics)
   );
   const [sizeRatios, writeRatios] = useState<Record<string, number>>(() => ({
-    ...initialTemplate.defaultSizeRatios,
+    ...(savedCatalog ? Object.fromEntries(initialChart.sizeColumns.map(size=>[size,size===initialChart.baseSize?3:1])) : initialTemplate.defaultSizeRatios),
   }));
 
   // Pattern Master Controls
   const [manualAdjustments, setManualAdjustments] = useState<PatternManualAdjustment[]>([]);
   const [piecePlan,setPiecePlan]=useState<PiecePlan>({assignments:{},extras:[]});
-  const [activePatternSizeView, setActivePatternSizeView] = useState<string>(initialTemplate.defaultBaseSize);
+  const [activePatternSizeView, setActivePatternSizeView] = useState<string>(initialChart.baseSize);
   const [patternDisplayMode, setPatternDisplayMode] = useState<'individual' | 'nested'>('individual');
   const [selectedPieceCode, setSelectedPieceCode] = useState<string>('');
   const [approvedByTechnician, setApprovedByTechnician] = useState(false);
@@ -182,7 +193,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   // Pipeline Output & Status
   const [isRunning, setIsRunning] = useState(false);
   const [pipelineResult, setPipelineResult] = useState<UniversalCadPipelineResult | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => catalogStyle ? (savedCatalog ? `Loaded ${catalogStyle.styleNumber} with ${savedCatalog.chart.rows.length} saved customer POMs. Review measurements, ratios and fabric details.` : `Loaded catalog style ${catalogStyle.styleNumber}, its reference images and fabric details. Upload the customer measurement chart in Tab 2; benchmark values are not substituted.`) : null);
   const [dxfAuditResult, setDxfAuditResult] = useState<ReturnType<typeof validateAamaDxfSyntax> | null>(null);
   const jsonBackupInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -214,13 +225,13 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
     setTemplateId(tpl.id);
-    if (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01') {
+    if (!isCatalogStyle(styleNumber) && (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01')) {
       setStyleNumber(tpl.id==='cargo_pant'?'CG-01':'DEV-'+tpl.id.toUpperCase());
     }
     setPiecePlan({assignments:{},extras:[]});
-    setProductDescription(tpl.name);
-    setFabrics(structuredClone(tpl.defaultFabrics));
-    setExtraction(templateToInitialExtraction(tpl.id));
+    if (!isCatalogStyle(styleNumber)) setProductDescription(tpl.name);
+    setFabrics(isCatalogStyle(styleNumber) && catalogStyle ? catalogFabricDefaults(catalogStyle,tpl.defaultFabrics) : structuredClone(tpl.defaultFabrics));
+    setExtraction(isCatalogStyle(styleNumber) ? blankCatalogChart(tpl.id) : templateToInitialExtraction(tpl.id));
     setSizeRatios({ ...tpl.defaultSizeRatios });
     setActivePatternSizeView(tpl.defaultBaseSize);
     setManualAdjustments([]);
@@ -288,11 +299,13 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setManualAdjustments([]);
     setConstructionConfirmed(false);
     setDxfAuditResult(null);
-    setExtraction({...chart,missingCriticalParams:validateCriticalMeasurements(chart.rows,chart.baseSize,block.criticalMeasurements)});
+    const importedChart = {...chart,missingCriticalParams:validateCriticalMeasurements(chart.rows,chart.baseSize,block.criticalMeasurements)};
+    setExtraction(importedChart);
+    const saved = catalogStyle && isCatalogStyle(styleNumber) ? saveCatalogChart(catalogStyle.id,block.id,importedChart) : false;
     setSizeRatios(Object.fromEntries(chart.sizeColumns.map(size=>[size,size===chart.baseSize?3:1])));
     setActivePatternSizeView(chart.baseSize);
     setNotice((switchBlock?'Loaded '+block.name+'. Review fabric assignments, pockets and style number. ':'')+
-      `Imported ${chart.rows.length} POMs in ${chart.detectedUnit} · base ${chart.baseSize}. Confirm size ratios before nesting.`);
+      `Imported ${chart.rows.length} POMs in ${chart.detectedUnit} · base ${chart.baseSize}. ${saved ? 'Saved to selected style. ' : ''}Confirm size ratios before nesting.`);
     return true;
   };
 
@@ -434,6 +447,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setIsRunning(true);
     setNotice(null);
     try {
+      if (isCatalogStyle(styleNumber) && !(orderQuantity>0)) { setNotice('Enter the actual order quantity before generating consumption.'); return; }
       if(!activeTemplate.isFlatKnitYarnEngine && (!Object.values(sizeRatios).some(v=>v>0) ||
         Object.entries(sizeRatios).some(([size,v])=>!Number.isInteger(v)||v<0||(v>0&&!extraction.sizeColumns.includes(size))))) {
         setNotice('Enter a positive marker ratio using sizes from the current measurement chart.');
@@ -658,7 +672,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               value={filteredTemplates.some(t=>t.id===templateId)?templateId:''}
               onChange={(e) => {
                 if(!e.target.value) return;
-                const imported = !extraction.sourceFileName.endsWith('_Standard_Spec.xlsx');
+                const imported = extraction.rows.length>0 && !extraction.sourceFileName.endsWith('_Standard_Spec.xlsx');
                 if(imported && !window.confirm('Keep customer measurements and load the selected block’s fabric defaults?')) return;
                 const tpl = findTemplateById(e.target.value);
                 handleSelectTemplate(tpl.id);
@@ -690,6 +704,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               onChange={(e) => setBuyerName(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900"
             />
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Style Name</label>
+            <input type="text" value={productDescription} onChange={(e) => {setProductDescription(e.target.value); invalidatePlan();}}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900" />
           </div>
 
           <div>
@@ -1196,6 +1216,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               <strong>{extraction.rows.filter(r=>r.mappedParam !== 'unmapped').length} of {extraction.rows.length} points recognized · Base {extraction.baseSize}</strong>
               <p>QC points retain customer specifications for inspection. Review unchecked rows before cutting.</p>
             </div>
+            {catalogStyle && isCatalogStyle(styleNumber) && <button type="button" disabled={!extraction.rows.length} className="rounded border border-teal-400 bg-white px-3 py-2 font-bold text-teal-900 disabled:opacity-40" onClick={()=>{
+              setNotice(saveCatalogChart(catalogStyle.id,templateId,extraction) ? `Saved ${extraction.rows.length} customer POMs for ${styleNumber}.` : 'Could not save customer chart. Retry or export a JSON project backup.');
+            }}>Save customer chart to style</button>}
             <button type="button" className="rounded bg-teal-800 px-3 py-2 font-bold text-white" onClick={()=>{
               const result = repairCustomerChart(extraction,activeTemplate.criticalMeasurements);
               setExtraction(result.chart);

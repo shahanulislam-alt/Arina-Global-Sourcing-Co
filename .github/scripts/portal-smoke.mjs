@@ -130,6 +130,33 @@ try {
     visited.push(label);
     console.log('PASS module mounts: '+label);
   }
+  // Style cards open the current Universal CAD screen with the selected style, not the legacy importer.
+  await page.evaluate(()=>localStorage.setItem('arina_styles_v2',JSON.stringify([{
+    id:'catalog-handoff-test',styleNumber:'CAD-HANDOFF-TEST',styleName:'Panelled Trouser Test',styleDescription:'Demo style for navigation',category:'Trouser',
+    buyerId:'buyer-test',buyerName:'Synthetic Buyer',season:'AW27',gender:'Women',fabricType:'Stretch Twill',
+    fabricComposition:'Cotton blend',fabricGSM:315,gsm:315,sampleStatus:'Proto',developmentStatus:'Concept',
+    targetFOBPrice:5,totalOrderQty:1200,createdAt:'2026-12-01',referenceImages:[],technicalDocuments:[]
+  }])));
+  const openCatalog=async()=>{
+    await page.locator('aside button').filter({has:page.getByText('Style Library (Style Picture, Style detail, Measurement & FOB Price)',{exact:true})}).first().click();
+    await main.getByRole('button',{name:'Measurement & CAD',exact:true}).click();
+    await page.waitForURL(/module=universal-cad/);
+    await main.getByLabel('Garment Block Template',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await main.getByLabel('Garment Block Template',{exact:true}).inputValue(),'trouser_chino');
+    const values=await main.locator('input').evaluateAll(inputs=>inputs.map(input=>input.value));
+    assert.ok(values.includes('CAD-HANDOFF-TEST'));
+    assert.ok(values.includes('Panelled Trouser Test'));
+    assert.ok(values.includes('Synthetic Buyer'));
+  };
+  await openCatalog();
+  await main.getByRole('button',{name:/2\. Measurement Chart \(0\)/}).click();
+  const testChart='POM,Description,XS,S,M,L,XL,XXL\nA,Half waist,29,32,36,40,45,51\nK,Front rise excluding waistband,26,27,28,29,30.5,32\nL,Back rise excluding waistband,34,36,38,40,43,46\nO,Pocket placement from waistband,TBC,TBC,TBC,TBC,TBC,TBC';
+  await main.locator('input[type=file][accept*="xlsx"]').first().setInputFiles({name:'CustomerChart.csv',mimeType:'text/csv',buffer:Buffer.from(testChart)});
+  await main.getByRole('button',{name:/2\. Measurement Chart \(4\)/}).waitFor({state:'visible'});
+  await openCatalog();
+  await main.getByRole('button',{name:/2\. Measurement Chart \(4\)/}).click();
+  assert.equal(await main.locator('tbody tr').count(),4);
+  console.log('PASS style card direct Universal CAD navigation, exact style handoff and saved customer measurement chart');
   assert.equal(visited.length,labels.length);
   assert.deepEqual(errors,[], 'Uncaught browser errors: '+errors.join('; '));
   console.log('PASS '+visited.length+' sidebar modules; no uncaught JavaScript errors');

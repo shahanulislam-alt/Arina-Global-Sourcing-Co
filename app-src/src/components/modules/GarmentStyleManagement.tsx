@@ -35,7 +35,7 @@ import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
 
 interface GarmentStyleManagementProps {
-  onNavigate?: (module: NavigationModule) => void;
+  onNavigate?: (module: NavigationModule, style?: GarmentStyle) => void;
 }
 
 export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ onNavigate }) => {
@@ -251,7 +251,7 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
     }
 
     if (shouldOpenInCad && onNavigate) {
-      onNavigate('measurements');
+      onNavigate('universal-cad', styleToSave);
     }
   };
 
@@ -455,10 +455,10 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                   onClick={(e) => {
                     e.stopPropagation();
                     storageService.setActiveCadStyle(style.styleNumber);
-                    onNavigate?.('measurements');
+                    onNavigate?.('universal-cad', style);
                   }}
                   className="inline-flex items-center gap-1.5 text-xs text-[#0f284e] font-bold hover:text-teal-700 transition-colors bg-teal-50/90 hover:bg-teal-100 px-2.5 py-1 rounded-md border border-teal-200/80 shadow-2xs"
-                  title="Open in Measurement & CAD Marker"
+                  title="Open in Universal AI CAD Studio"
                 >
                   <Scissors className="h-3.5 w-3.5 text-teal-600" />
                   <span>Measurement & CAD</span>
@@ -716,13 +716,13 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                   onClick={() => {
                     if (selectedStyle) {
                       storageService.setActiveCadStyle(selectedStyle.styleNumber);
-                      onNavigate?.('measurements');
+                      onNavigate?.('universal-cad', selectedStyle);
                     }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f284e] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-xs"
                 >
                   <Scissors className="h-3.5 w-3.5 text-teal-400" />
-                  <span>Open in Measurement & CAD Marker</span>
+                  <span>Open in Universal AI CAD Studio</span>
                 </button>
                 <button
                   onClick={() => handleOpenEdit(selectedStyle)}
@@ -1030,7 +1030,7 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                     className="inline-flex items-center gap-1.5 rounded-md bg-[#0f284e] px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-xs"
                   >
                     <Scissors className="h-3.5 w-3.5 text-teal-400" />
-                    <span>Save & Open in Measurement & CAD</span>
+                    <span>Save & Open in Universal AI CAD Studio</span>
                   </button>
                   <button
                     type="submit"

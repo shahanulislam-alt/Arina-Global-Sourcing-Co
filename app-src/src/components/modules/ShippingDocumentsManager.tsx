@@ -21,89 +21,13 @@ import {
 import { ShippingDocumentItem } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
 import { storageService } from '../../services/storageService';
+import { SAMPLE_SHIPMENTS } from '../../data/sampleOperations';
 import { loadRows } from '../../services/sampleRecords';
 import { OrderPicker } from '../common/OrderPicker';
 
-const INITIAL_SHIPPING_DOCS: ShippingDocumentItem[] = [
-  {
-    id: 'shp-01',
-    invoiceNumber: 'EXP/AGS/2026/0441',
-    poNumber: 'PO-89201',
-    buyerName: 'Next Sourcing UK',
-    buyerCountry: 'United Kingdom',
-    destinationPort: 'Port of Felixstowe, UK',
-    exportStyleNumber: 'NX-9921 (Men Crew Tee)',
-    shipmentQuantityPcs: 12000,
-    cartonCount: 250,
-    grossWeightKg: 2850,
-    netWeightKg: 2640,
-    cbmTotal: 22.5,
-    fobTotalAmountUSD: 42000,
-    forwarderName: 'Kuehne + Nagel Bangladesh',
-    blNumber: 'MAEU982103810',
-    fcrNumber: 'FCR-KN-DAC-89201',
-    shippingBillNumber: 'SB-CTG-2026-99120',
-    expNumber: 'EXP-BD-2026-08129',
-    countryOfOriginFormA: 'CO-EPB-2026-55410',
-    vesselFlightName: 'MSC ANNA V.024W (Chittagong Feeder to Singapore Hub)',
-    etdDhaka: '2026-11-14',
-    etaDestination: '2026-12-18',
-    status: 'Documents Released',
-  },
-  {
-    id: 'shp-02',
-    invoiceNumber: 'EXP/AGS/2026/0442',
-    poNumber: 'PO-74120',
-    buyerName: 'H&M Hennes & Mauritz',
-    buyerCountry: 'Sweden / EU',
-    destinationPort: 'Port of Hamburg, Germany',
-    exportStyleNumber: 'HM-5542 (Pique Polo)',
-    shipmentQuantityPcs: 25000,
-    cartonCount: 520,
-    grossWeightKg: 6400,
-    netWeightKg: 5980,
-    cbmTotal: 48.0,
-    fobTotalAmountUSD: 112500,
-    forwarderName: 'DSV Air & Sea Ltd.',
-    blNumber: 'HLCU901238419',
-    fcrNumber: 'FCR-DSV-74120',
-    shippingBillNumber: 'SB-CTG-2026-10492',
-    expNumber: 'EXP-BD-2026-09043',
-    countryOfOriginFormA: 'CO-EPB-2026-55411',
-    vesselFlightName: 'CMA CGM TITAN V.11E (Direct EU Express)',
-    etdDhaka: '2026-11-18',
-    etaDestination: '2026-12-24',
-    status: 'Customs Passed',
-  },
-  {
-    id: 'shp-03',
-    invoiceNumber: 'EXP/AGS/2026/0443',
-    poNumber: 'PO-65489',
-    buyerName: 'Zara / Inditex',
-    buyerCountry: 'Spain',
-    destinationPort: 'Port of Valencia, Spain',
-    exportStyleNumber: 'ZR-3310 (Chino Trousers)',
-    shipmentQuantityPcs: 8500,
-    cartonCount: 215,
-    grossWeightKg: 4200,
-    netWeightKg: 3950,
-    cbmTotal: 26.2,
-    fobTotalAmountUSD: 72250,
-    forwarderName: 'DHL Global Forwarding',
-    blNumber: 'COSCO98124910',
-    fcrNumber: 'FCR-DHL-65489',
-    shippingBillNumber: 'SB-CTG-2026-11880',
-    expNumber: 'EXP-BD-2026-09881',
-    countryOfOriginFormA: 'CO-EPB-2026-55412',
-    vesselFlightName: 'COSCO SHIPPING SCORPIO V.045',
-    etdDhaka: '2026-11-22',
-    etaDestination: '2026-12-28',
-    status: 'Drafting',
-  },
-];
 
 export const ShippingDocumentsManager: React.FC = () => {
-  const [docs, setDocs] = useState<ShippingDocumentItem[]>(() => loadRows('arina_shipping_documents', INITIAL_SHIPPING_DOCS));
+  const [docs, setDocs] = useState<ShippingDocumentItem[]>(() => loadRows('arina_shipping_documents', SAMPLE_SHIPMENTS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');

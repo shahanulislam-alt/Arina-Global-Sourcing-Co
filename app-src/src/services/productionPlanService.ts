@@ -428,12 +428,14 @@ class ProductionPlanService {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
       if (data) {
-        return JSON.parse(data) as ProductionPlan[];
+        const strip = ({ lastUpdated: _at, ...rest }: ProductionPlan) => rest;
+        const sample = JSON.stringify(strip(DEMO_PRODUCTION_PLAN));
+        return (JSON.parse(data) as ProductionPlan[]).filter((p) => JSON.stringify(strip(p)) !== sample);
       }
     } catch {
       // fallback
     }
-    return [DEMO_PRODUCTION_PLAN];
+    return [];
   }
 
   public savePlan(plan: ProductionPlan): void {
@@ -490,8 +492,8 @@ class ProductionPlanService {
       orderQuantity: order.totalOrderQuantity,
       unitPriceUSD: order.unitFOBPrice,
       totalOrderValueUSD: order.totalOrderValue,
-      factoryUnit: order.factoryUnit || 'Unit 1 (Ashulia DEPZ)',
-      lineAllocation: order.lineAllocation || 'Lines 12 & 13',
+      factoryUnit: order.factoryUnit || 'Not assigned',
+      lineAllocation: order.lineAllocation || 'Not assigned',
       orderPlacementDate: orderDate,
       exFactoryDate: calculatedExFactory,
       totalLeadTimeDays: computedLeadDays,

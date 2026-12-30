@@ -22,86 +22,13 @@ import { BulkFabricBookingItem, PurchaseOrder } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
 import { bookingsFromOrder, bookingTotal } from '../../services/fabricBooking';
 import { findStyleConsumption } from '../../services/costSheetDetails';
+import { SAMPLE_BOOKINGS } from '../../data/sampleOperations';
 import { loadRows } from '../../services/sampleRecords';
 import { OrderPicker } from '../common/OrderPicker';
 
-const INITIAL_BOOKINGS: BulkFabricBookingItem[] = [
-  {
-    id: 'bk-01',
-    poNumber: 'PO-89201',
-    buyerName: 'Next Sourcing UK',
-    styleNumber: 'NX-9921',
-    orderQuantityPcs: 12000,
-    netConsumptionKgOrMtr: 0.195,
-    unit: 'KG',
-    cuttingWastagePct: 4.5,
-    dyeingShrinkagePct: 3.5,
-    endBitAllowancePct: 2.0,
-    totalFabricRequired: 2574,
-    allocatedInventory: 400,
-    netBookingRequired: 2174,
-    fabricDescription: '100% Combed BCI Cotton Single Jersey 180 GSM (60" Cuttable)',
-    nominatedMill: 'Square Textiles & Fabrics Ltd.',
-    bookingStatus: 'LC Opened',
-  },
-  {
-    id: 'bk-02',
-    poNumber: 'PO-74120',
-    buyerName: 'H&M Hennes & Mauritz',
-    styleNumber: 'HM-5542',
-    orderQuantityPcs: 25000,
-    netConsumptionKgOrMtr: 0.23,
-    unit: 'KG',
-    cuttingWastagePct: 5.0,
-    dyeingShrinkagePct: 4.0,
-    endBitAllowancePct: 2.5,
-    totalFabricRequired: 6411,
-    allocatedInventory: 1000,
-    netBookingRequired: 5411,
-    fabricDescription: '60/40 CVC Honeycomb Pique Polo Fabric 220 GSM (62" Cuttable)',
-    nominatedMill: 'Beximco Industrial Park',
-    bookingStatus: 'PI Received',
-  },
-  {
-    id: 'bk-03',
-    poNumber: 'PO-65489',
-    buyerName: 'Zara / Inditex',
-    styleNumber: 'ZR-3310',
-    orderQuantityPcs: 8500,
-    netConsumptionKgOrMtr: 1.45,
-    unit: 'MTR',
-    cuttingWastagePct: 6.0,
-    dyeingShrinkagePct: 2.5,
-    endBitAllowancePct: 2.0,
-    totalFabricRequired: 13619,
-    allocatedInventory: 1200,
-    netBookingRequired: 12419,
-    fabricDescription: '3/1 Right-Hand Heavy Twill Chino 260 GSM (58" Cuttable)',
-    nominatedMill: 'Ha-Meem Woven Mills Ltd.',
-    bookingStatus: 'In-House',
-  },
-  {
-    id: 'bk-04',
-    poNumber: 'PO-55102',
-    buyerName: 'Target Corporation USA',
-    styleNumber: 'TG-1044',
-    orderQuantityPcs: 18000,
-    netConsumptionKgOrMtr: 0.31,
-    unit: 'KG',
-    cuttingWastagePct: 5.0,
-    dyeingShrinkagePct: 4.0,
-    endBitAllowancePct: 2.0,
-    totalFabricRequired: 6194,
-    allocatedInventory: 500,
-    netBookingRequired: 5694,
-    fabricDescription: '95/5 Cotton Spandex French Terry Loopback 280 GSM',
-    nominatedMill: 'Envoy Textiles & Knitting Mills',
-    bookingStatus: 'Submitted',
-  },
-];
 
 export const BulkFabricRequirement: React.FC<{ cloudBacked?: boolean }> = ({ cloudBacked = true }) => {
-  const [bookings, setBookings] = useState<BulkFabricBookingItem[]>(() => loadRows('arina_bulk_fabric_bookings', INITIAL_BOOKINGS));
+  const [bookings, setBookings] = useState<BulkFabricBookingItem[]>(() => loadRows('arina_bulk_fabric_bookings', SAMPLE_BOOKINGS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');

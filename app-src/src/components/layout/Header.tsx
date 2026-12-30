@@ -51,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'production-plan': return 'Production Plan & T&A';
       case 'bulk-fabric-requirement': return 'Bulk fabric requirement';
       case 'inspection-report': return 'Inspection Report';
+      case 'erp': return 'ERP Control Center';
       case 'shipping-documents': return 'Shipping Documents';
       case 'ai-studio': return 'AI Fashion Design Studio';
       case 'market-intelligence': return 'AI Fashion Market Intelligence & IP';

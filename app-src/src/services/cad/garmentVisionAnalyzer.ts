@@ -163,6 +163,19 @@ function inferTemplateFromMetadata(
   };
 }
 
+export async function resolveCatalogImageDataUrl(url: string): Promise<string> {
+  if (!url.startsWith('/api/style-assets/')) return url;
+  const response = await fetch(url, {signal: AbortSignal.timeout(15000), cache:'no-store'});
+  if (!response.ok) throw new Error('Saved reference image could not be loaded. Retry when connected.');
+  const blob = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Saved reference image could not be read.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function analyzeGarmentDesignImages(params: {
   images: GarmentVisionImageInput[];
   styleHint?: string;
@@ -171,13 +184,16 @@ export async function analyzeGarmentDesignImages(params: {
   preferRemoteVision?: boolean;
 }): Promise<GarmentConstructionSpec> {
   const {
-    images,
+    images: rawImages,
     styleHint = '',
     selectedTemplateId = 'tshirt_basic',
     useSewFormerResearchAdapter = false,
     preferRemoteVision = false,
   } = params;
 
+  const images = await Promise.all(rawImages.map(async img => ({
+    ...img, dataUrl: await resolveCatalogImageDataUrl(img.dataUrl),
+  })));
   const hasBackView = images.some((i) => i.angle === 'Back');
   const hasSideView = images.some((i) => i.angle === 'Side');
   const hasInternalView = images.some((i) => i.angle === 'Internal' || i.angle === 'Tech Pack Page');

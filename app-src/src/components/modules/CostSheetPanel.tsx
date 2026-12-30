@@ -29,15 +29,16 @@ export const CostSheetPanel: React.FC<{
     <section aria-label="FOB cost sheet PDF" className="rounded-xl border-2 border-teal-600 bg-white p-5 space-y-4 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-slate-900">FOB cost sheet PDF</h2>
+          <h2 className="text-sm font-bold text-slate-900">Two costing sheets</h2>
+          {!blocked && <p className="font-semibold text-slate-900">Our cost ${sheet.costPerPc.toFixed(2)} + {sheet.upliftPct}% = customer price ${sheet.fobPerPc.toFixed(2)} per piece</p>}
           <p className="text-slate-600">Picture, season and size ratio are filled from CAD Studio, the Style Library and your order.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy || !!blocked} onClick={() => onDownload('internal')} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
-            <FileText className="h-4 w-4" /> Internal cost sheet
+            <FileText className="h-4 w-4" /> Internal sheet (our cost)
           </button>
           <button type="button" disabled={busy || !!blocked} onClick={() => onDownload('buyer')} className="inline-flex items-center gap-1.5 rounded-lg border border-teal-700 bg-white px-3.5 py-2 font-bold text-teal-800 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
-            <FileText className="h-4 w-4" /> Buyer price offer
+            <FileText className="h-4 w-4" /> Customer sheet{sheet.upliftPct > 0 ? ` (+${sheet.upliftPct}%)` : ''}
           </button>
         </div>
       </div>

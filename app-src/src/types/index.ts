@@ -363,6 +363,8 @@ export interface BuyerQuotation {
   totalAmountUSD: number;
   /** Priced from an estimated development marker; must be shown as indicative. */
   isEstimate?: boolean;
+  /** Costing behind this quotation, for the internal and customer sheets. Internal data: never print it on the customer copy. */
+  costSheet?: import('../services/fobCostSheet').CostSheetInput;
   specialNotes: string;
   status: 'Pending' | 'Sent' | 'Accepted' | 'Declined';
 }

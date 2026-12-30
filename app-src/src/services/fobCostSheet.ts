@@ -30,6 +30,7 @@ export interface CostSheetInput {
   fobPerPc: number;
   company: { name: string; address?: string; email?: string; phone?: string };
   date: string;
+  quote?: { ref: string; validUntil: string; paymentTerms: string; contact: string };
 }
 
 export interface CostSheet extends CostSheetInput {
@@ -37,6 +38,8 @@ export interface CostSheet extends CostSheetInput {
   sizeQuantitiesFromOrder: boolean;
   sizeQuantities: SizeRatio;
   lines: Array<{ label: string; note: string; perPc: number }>;
+  /** Fabric plus making cost, before the extra percentage. */
+  costPerPc: number;
   fobPerDozen: number;
   orderValue: number;
 }
@@ -59,7 +62,7 @@ export function buildCostSheet(input: CostSheetInput): CostSheet {
   ];
   const subtotal = lines.reduce((s, l) => s + l.perPc, 0);
   const fobPerPc = Number(input.fobPerPc.toFixed(2));
-  lines.push({ label: 'Quote uplift', note: `${input.upliftPct}%`, perPc: fobPerPc - subtotal });
+  lines.push({ label: 'Extra added to customer price', note: `${input.upliftPct}% on our cost`, perPc: fobPerPc - subtotal });
   const fromOrder = !!input.sizeQuantities && Object.values(input.sizeQuantities).some((q) => q > 0);
   return {
     ...input,
@@ -68,6 +71,7 @@ export function buildCostSheet(input: CostSheetInput): CostSheet {
     sizeQuantities: fromOrder ? input.sizeQuantities! : splitQuantityByRatio(input.sizeRatio, input.orderQty),
     lines,
     fobPerPc,
+    costPerPc: subtotal,
     fobPerDozen: Number((fobPerPc * 12).toFixed(2)),
     orderValue: Number((fobPerPc * input.orderQty).toFixed(2)),
   };
@@ -119,8 +123,8 @@ export function costSheetPdf(s: CostSheet, audience: 'internal' | 'buyer', optio
   doc.setFillColor(...NAVY).rect(0, 0, 210, 24, 'F');
   text(s.company.name, L, 10, { size: 14, bold: true, color: [255, 255, 255], max: 105 });
   text([s.company.address, s.company.email, s.company.phone].filter(Boolean).join(' | '), L, 16, { size: 7.5, color: [214, 222, 235], max: 105, lines: 2 });
-  text(internal ? 'FOB COST SHEET' : 'FOB PRICE OFFER', R, 10, { size: 14, bold: true, color: [255, 255, 255], align: 'right' });
-  text(internal ? 'INTERNAL - CONFIDENTIAL' : `Date ${s.date}`, R, 16, { size: 8, color: [214, 222, 235], align: 'right' });
+  text(internal ? 'INTERNAL COSTING SHEET' : 'FOB COSTING SHEET', R, 10, { size: 14, bold: true, color: [255, 255, 255], align: 'right' });
+  text(internal ? 'CONFIDENTIAL - DO NOT SEND TO CUSTOMER' : s.quote ? `Ref ${s.quote.ref}` : `Date ${s.date}`, R, 16, { size: 8, color: [214, 222, 235], align: 'right' });
   y = 31;
   if (s.isEstimate) {
     doc.setFillColor(254, 243, 199).rect(L, y - 4.5, W, 7, 'F');
@@ -142,12 +146,12 @@ export function costSheetPdf(s: CostSheet, audience: 'internal' | 'buyer', optio
 
   const sizes = Object.entries(s.sizeQuantities).filter(([, q]) => q > 0);
   const details: Array<[string, string]> = [
-    ['Style No.', s.styleNumber], ['Description', s.description], ['Buyer', s.buyerName], ['Season', s.season], ['Garment type', s.garmentType],
+    ['Style No.', s.styleNumber], ['Description', s.description], ['Buyer', [s.buyerName, s.quote?.contact].filter(Boolean).join(' - ')], ['Season', s.season], ['Garment type', s.garmentType],
     ['Order quantity', `${s.orderQty.toLocaleString('en-US')} pcs`],
     ['Size range', sizes.length ? sizes.length > 1 ? `${sizes[0][0]} to ${sizes[sizes.length - 1][0]} (${sizes.length} sizes)` : sizes[0][0] : ''],
     ['Fabric', s.fabric.name], ['Composition', s.fabric.composition],
     [internal ? 'GSM / usable width' : 'GSM', [s.fabric.gsm ? `${s.fabric.gsm} GSM` : '', internal && s.fabric.usableWidthInches ? `${s.fabric.usableWidthInches} in` : ''].filter(Boolean).join(' / ')],
-    ['Terms', 'FOB Chittagong, USD'], ['Date', s.date],
+    ['Terms', ['FOB Chittagong, USD', s.quote?.paymentTerms].filter(Boolean).join(' | ')], ['Date', s.quote ? `${s.date}  (valid until ${s.quote.validUntil})` : s.date],
   ];
   const dx = L + boxW + 5;
   let dy = top + 4;
@@ -211,7 +215,10 @@ export function costSheetPdf(s: CostSheet, audience: 'internal' | 'buyer', optio
 
   need(22);
   doc.setFillColor(...TEAL).rect(L, y - 3, W, 15, 'F');
-  ([['FOB per piece', usd(s.fobPerPc)], ['FOB per dozen', usd(s.fobPerDozen)], ['Order quantity', `${s.orderQty.toLocaleString('en-US')} pcs`], ['Order value', usd(s.orderValue)]] as const).forEach(([k, v], i) => {
+  const summary: Array<[string, string]> = internal
+    ? [['Our cost per piece', usd(s.costPerPc)], [`Extra ${s.upliftPct}% per piece`, usd(s.fobPerPc - s.costPerPc)], ['Customer FOB per piece', usd(s.fobPerPc)], ['Extra on this order', usd((s.fobPerPc - s.costPerPc) * s.orderQty)]]
+    : [['FOB per piece', usd(s.fobPerPc)], ['FOB per dozen', usd(s.fobPerDozen)], ['Order quantity', `${s.orderQty.toLocaleString('en-US')} pcs`], ['Order value', usd(s.orderValue)]];
+  summary.forEach(([k, v], i) => {
     text(k, L + 4 + i * (W / 4), y + 2, { size: 8, color: [204, 239, 234] }); text(v, L + 4 + i * (W / 4), y + 8.5, { size: 13, bold: true, color: [255, 255, 255] });
   });
   y += 20;

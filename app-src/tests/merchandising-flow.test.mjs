@@ -35,6 +35,7 @@ test('cost sheet lines add up to the FOB and the order value', () => {
   assert.equal(s.fobPerDozen, 87.96);
   assert.equal(Object.values(s.sizeQuantities).reduce((a, b) => a + b), 3000);
   assert.ok(Math.abs(s.fabric.netPerPc - 1.5296) < 0.0002);
+  assert.ok(Math.abs(s.costPerPc * 1.05 - s.fobPerPc) < 0.006, 'customer price is our cost plus 5%');
 });
 test('warnings name what is missing before the sheet goes out', () => {
   const w = costSheetWarnings(buildCostSheet(input({ cm: 0, accessories: 0, sizeRatio: {}, fobPerPc: 5.6 }))).join(' ');
@@ -45,7 +46,7 @@ test('internal PDF shows costs; the buyer offer never contains them', () => {
   const text = pdf => Buffer.from(pdf.output('arraybuffer')).toString('latin1');
   const internal = text(costSheetPdf(s, 'internal', { compress: false })), buyer = text(costSheetPdf(s, 'buyer', { compress: false }));
   for (const t of ['ISOLDE-2354', '3,000', 'OMINIBRAND', 'XXL', '7.33', 'AW27']) { assert.ok(internal.includes(t), t); assert.ok(buyer.includes(t), t); }
-  for (const t of ['1.264', '4.864', 'Commercial cost', 'Accessories', 'uplift', '1.6214', 'CONFIDENTIAL']) { assert.ok(internal.includes(t), t); assert.ok(!buyer.includes(t), 'leaked ' + t); }
+  for (const t of ['1.264', '4.864', 'Commercial cost', 'Accessories', 'Our cost', 'Extra 5%', '1.6214', 'CONFIDENTIAL']) { assert.ok(internal.includes(t), t); assert.ok(!buyer.includes(t), 'leaked ' + t); }
   assert.match(buyer, /INDICATIVE/);
 });
 test('names outside Latin script and very long text do not break the PDF', () => {

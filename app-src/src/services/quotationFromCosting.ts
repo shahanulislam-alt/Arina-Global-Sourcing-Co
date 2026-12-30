@@ -1,4 +1,8 @@
 import type { Buyer, BuyerQuotation } from '../types';
+import type { CostSheetInput } from './fobCostSheet';
+
+/** Older quotations printed the fabric consumption, which reveals our fabric cost to the customer. */
+export const customerFabricText = (fabric: string) => fabric.replace(/(?:\s*·\s*)?[\d.]+ (?:kg|yards)\/pc gross$/i, '').trim();
 
 export function buyerAmounts(fob: number, quantity: number) {
   // Use the same two decimals as the displayed USD per piece, then extend in cents.
@@ -11,8 +15,9 @@ export function quotationFromCosting(input: {
   styleNumber: string; buyerName: string; description: string; fabric: string;
   quantity: number; fob: number; consumption: number; unit: 'kg' | 'yards';
   buyers: Buyer[]; companyName: string; companyAddress: string; isEstimate?: boolean;
+  costSheet?: CostSheetInput;
 }, now = new Date()): BuyerQuotation {
-  const { quantity, consumption, unit } = input;
+  const { quantity, consumption } = input;
   const styleNumber = input.styleNumber.trim(), buyerName = input.buyerName.trim();
   const { fobUnitPrice, totalUSD } = buyerAmounts(input.fob, quantity);
   if (!styleNumber || !buyerName) throw new Error('Enter the buyer and style number before generating a quotation.');
@@ -34,9 +39,10 @@ export function quotationFromCosting(input: {
     paymentTerms: buyer?.paymentTerms || 'To be confirmed', incoTerms: 'FOB Chittagong',
     shipmentPort: 'Chittagong, Bangladesh', moq: quantity,
     styles: [{styleNumber, description: input.description.trim() || styleNumber,
-      fabric: [input.fabric.trim(), consumption + ' ' + unit + '/pc gross'].filter(Boolean).join(' · '),
+      fabric: input.fabric.trim(),
       quantity, fobUnitPrice, totalUSD}],
     totalAmountUSD: totalUSD, status:'Pending',
+    ...(input.costSheet ? { costSheet: input.costSheet } : {}),
     ...(input.isEstimate ? { isEstimate: true } : {}),
     specialNotes:(input.isEstimate ? 'INDICATIVE PRICE. Fabric consumption is estimated and will be confirmed after sample approval and final CAD marker; the price may be revised. ' : '')+'Order value is based on the quoted USD price per piece. Minimum quantity and delivery schedule subject to confirmation.'
   };

@@ -8,6 +8,7 @@ import {
   UniversalPatternPieceMm,
 } from './universalCadTypes';
 import { normalizePolygonToOriginMm, polygonAreaSqMm } from './parametricBlockEngine';
+import { searchContourLayout, type ContourShape } from './contourNesting';
 
 const SIZE_PALETTE = [
   '#0284c7',
@@ -387,6 +388,92 @@ function runSingleStrategyNesting(
   };
 }
 
+/** Contour-following layout; see contourNesting.ts. Final outlines are still verified with exact polygon intersection. */
+function runContourNesting(
+  queue: QueuePieceItem[],
+  startOrders: QueuePieceItem[][],
+  fabric: FabricGroupSpec,
+  effectiveSpreadWidthMm: number
+): ReturnType<typeof runSingleStrategyNesting> | null {
+  // Pattern-matched fabrics need placements locked to the repeat, which this search does not do.
+  if (fabric.stripeRepeatMm > 0 || fabric.checkRepeatMm > 0) return null;
+  const shapeCache = new Map<UniversalPatternPieceMm, Map<boolean, ContourShape[]>>();
+  const shapesFor = ({ piece, flipX }: QueuePieceItem): ContourShape[] => {
+    const byFlip = shapeCache.get(piece) ?? new Map<boolean, ContourShape[]>();
+    shapeCache.set(piece, byFlip);
+    let shapes = byFlip.get(flipX);
+    if (!shapes) {
+      shapes = buildAllowedRotations(piece, fabric, flipX).map((rot) => {
+        const n = rotateAndFlipPolygonMm(piece.cuttingOutlineMm, rot, flipX);
+        return { rot, points: n.points, widthMm: n.widthMm, heightMm: n.heightMm };
+      });
+      byFlip.set(flipX, shapes);
+    }
+    return shapes;
+  };
+  const indexOf = new Map(queue.map((item, i) => [item, i]));
+  const pieces = queue.map(shapesFor);
+  const layout = searchContourLayout({
+    pieces,
+    usableWidthMm: effectiveSpreadWidthMm,
+    clearanceMm: Math.max(0, fabric.cuttingClearanceMm),
+    startOrders: startOrders.map((order) => order.map((item) => indexOf.get(item)!)),
+    // Placement cost grows with the square of the piece count, so larger markers get fewer trials.
+    iterations: Math.min(300, Math.floor(2_400_000 / (queue.length * queue.length))),
+  });
+  if (!layout) return null;
+
+  const placed = layout.order.map((id, idx): PlacedPolygonInstanceMm => {
+    const { piece, size, sizeIndex, copyIdx, flipX } = queue[id];
+    const { shapeIndex, xMm, yMm } = layout.placements[id];
+    const shape = pieces[id][shapeIndex];
+    const { offsetX, offsetY } = rotateAndFlipPolygonMm(piece.cuttingOutlineMm, shape.rot, flipX);
+    const rad = (shape.rot * Math.PI) / 180;
+    const move = (pt: Point2DMm): Point2DMm => {
+      const sx = flipX ? -pt.x : pt.x;
+      return {
+        x: Number((sx * Math.cos(rad) - pt.y * Math.sin(rad) + offsetX + xMm).toFixed(2)),
+        y: Number((sx * Math.sin(rad) + pt.y * Math.cos(rad) + offsetY + yMm).toFixed(2)),
+      };
+    };
+    const cuttingOutlineMm = shape.points.map((pt) => ({
+      x: Number((pt.x + xMm).toFixed(2)),
+      y: Number((pt.y + yMm).toFixed(2)),
+    }));
+    return {
+      instanceId: `${piece.id}-copy${copyIdx}-${idx}`,
+      pieceId: piece.id,
+      pieceCode: piece.code,
+      pieceName: piece.name,
+      size,
+      fabricGroupId: piece.fabricGroupId,
+      mirroredRule: piece.mirroredRule,
+      xMm: Number(xMm.toFixed(2)),
+      yMm: Number(yMm.toFixed(2)),
+      widthMm: shape.widthMm,
+      heightMm: shape.heightMm,
+      rotationDeg: shape.rot,
+      flippedX: flipX,
+      cuttingOutlineMm,
+      stitchingLineMm: piece.stitchingLineMm.map(move),
+      grainlineMm: { start: move(piece.grainline.start), end: move(piece.grainline.end) },
+      cuttingAreaSqM: Number((polygonAreaSqMm(cuttingOutlineMm) / 1_000_000).toFixed(5)),
+      colorHex: getColorForSize(size, sizeIndex),
+    };
+  });
+  const boxes = placed.map((p) => computeBBox(p.cuttingOutlineMm));
+  const overlapVerifiedZero = placed.every((a, i) =>
+    placed.every((b, j) => j <= i || !bboxIntersects(boxes[i], boxes[j], 0) || !polygonsOverlapExact(a.cuttingOutlineMm, b.cuttingOutlineMm))
+  );
+  const maxEndX = boxes.reduce((m, b) => Math.max(m, b.maxX), 0);
+  return {
+    placed,
+    unplaced: [],
+    markerLengthMm: Number((maxEndX + fabric.endLossAllowanceMm * 2).toFixed(1)),
+    overlapVerifiedZero,
+  };
+}
+
 /**
  * Generates an optimized, zero-overlap irregular polygon marker for ONE fabric group
  * by testing multiple candidate packing strategies and picking the shortest valid layout.
@@ -493,15 +580,20 @@ export function nestMarkerForFabricGroupMm(params: {
   let bestStrategyName = strategies[0].name;
   let bestRun: ReturnType<typeof runSingleStrategyNesting> | null = null;
 
-  for (const strat of strategies) {
-    const ordered = [...queue].sort(strat.comparator);
-    const run = runSingleStrategyNesting(ordered, fabric, effectiveSpreadWidthMm);
+  const orders = strategies.map((strat) => [...queue].sort(strat.comparator));
+  const contourRun = runContourNesting(queue, orders, fabric, effectiveSpreadWidthMm);
+  const runs = [
+    ...strategies.map((strat, i) => ({ name: strat.name, run: runSingleStrategyNesting(orders[i], fabric, effectiveSpreadWidthMm) })),
+    ...(contourRun ? [{ name: 'Contour Interlock Search', run: contourRun }] : []),
+  ];
+
+  for (const { name, run } of runs) {
     const areaSqM = run.placed.reduce((s, p) => s + p.cuttingAreaSqM, 0);
     const spreadAreaSqM = (run.markerLengthMm / 1000) * (effectiveSpreadWidthMm / 1000);
     const eff = spreadAreaSqM > 0 ? Number(((areaSqM / spreadAreaSqM) * 100).toFixed(2)) : 0;
 
     candidatesEvaluated.push({
-      strategyName: strat.name,
+      strategyName: name,
       markerLengthMm: run.markerLengthMm,
       markerEfficiencyPct: eff,
       unplacedCount: run.unplaced.length,
@@ -517,7 +609,7 @@ export function nestMarkerForFabricGroupMm(params: {
 
     if (isBetterThanBest) {
       bestRun = run;
-      bestStrategyName = strat.name;
+      bestStrategyName = name;
     }
   }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cadStyleKey, cadSnapshotStorageKey, validCadStyleKey, completeCadReport, makeCadSnapshot, isStyleCadSnapshot, loadCadSnapshot, saveCadSnapshot, matchingCadRevision } from '../src/services/cad/styleCadSnapshot.ts';
+import { cadStyleKey, cadSnapshotStorageKey, validCadStyleKey, completeCadReport, makeCadSnapshot, isStyleCadSnapshot, loadCadSnapshot, saveCadSnapshot, matchingCadRevision, isOutdatedCadSnapshot, CAD_ENGINE_REVISION } from '../src/services/cad/styleCadSnapshot.ts';
 import { memberCanUse } from '../worker/accessPermissions.ts';
 
 function fixture(style='ISOLDE-2354', qty=3000) {
@@ -73,4 +73,16 @@ test('cloud save/load, style separation, explicit revision updates and conflict 
   assert.notEqual(changed.savedAt,first.savedAt);
   assert.equal(await loadCadSnapshot('MISSING',true),null);
  }finally{globalThis.fetch=prev;}
+});
+test('reports saved before the marker engine correction are flagged for recalculation, new ones are not',()=>{
+ const current=fixture();
+ assert.equal(current.engineRevision,CAD_ENGINE_REVISION);
+ assert.equal(isOutdatedCadSnapshot(current),false);
+ const legacy=JSON.parse(JSON.stringify(current));delete legacy.engineRevision;
+ // Legacy reports must still load, so their inputs can be reused for recalculation.
+ assert.ok(isStyleCadSnapshot(legacy,'ISOLDE-2354'));
+ assert.equal(isOutdatedCadSnapshot(legacy),true);
+ assert.equal(isOutdatedCadSnapshot({...current,engineRevision:CAD_ENGINE_REVISION-1}),true);
+ // Flat-knit yarn reports have no fabric marker and are unaffected by nesting corrections.
+ assert.equal(isOutdatedCadSnapshot({...legacy,report:{...legacy.report,markersByFabric:[]}}),false);
 });

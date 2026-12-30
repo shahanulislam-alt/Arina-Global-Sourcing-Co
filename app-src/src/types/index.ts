@@ -329,6 +329,8 @@ export interface FobCostingSheet {
   printEmbroideryCostPerPc?: number;
   washingCostPerPc?: number;
   commercialCostPerPc?: number;
+  commercialCostPct?: number;
+  commercialCostBasePerPc?: number;
   totalMakingCostPerPc?: number;
 }
 

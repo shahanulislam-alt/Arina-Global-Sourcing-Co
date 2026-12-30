@@ -142,6 +142,7 @@ export interface PatternManualAdjustment {
 }
 
 export interface UniversalPatternPieceMm {
+  developmentOnly?: boolean;
   id: string;
   code: string;
   name: string;
@@ -504,6 +505,7 @@ export interface SweaterYarnConsumptionSummary {
 }
 
 export interface UniversalCadPipelineResult {
+  developmentEstimate?: import('./barrelDevelopment').BarrelDevelopmentEstimate;
   piecePlan?: import('./piecePlan').PiecePlan;
   projectId: string;
   generatedAt: string;

@@ -31,6 +31,7 @@ export interface DxfInteroperabilityCheck {
  *   19 = Piece Identification & Metadata (TEXT)
  */
 export function exportPatternsToAamaDxf(pieces: UniversalPatternPieceMm[]): string {
+  if(pieces.some(p=>p.developmentOnly)) throw new Error('Development pattern cutting exports are disabled. Use the estimated marker or consumption report.');
   const lines: string[] = [
     '0', 'SECTION',
     '2', 'HEADER',
@@ -253,6 +254,7 @@ export function validateAamaDxfSyntax(dxfContent: string): DxfInteroperabilityCh
  * grainlines, notches, drill points, darts, fold lines, and piece labels.
  */
 export function exportPatternsToSvg(pieces: UniversalPatternPieceMm[], title: string): string {
+  if(pieces.some(p=>p.developmentOnly)) throw new Error('Development pattern cutting exports are disabled. Use the estimated marker or consumption report.');
   const gapMm = 50;
   let cursorX = 30;
   let maxH = 200;
@@ -306,6 +308,7 @@ export function exportPatternsToSvg(pieces: UniversalPatternPieceMm[], title: st
  * with a 100mm × 100mm verification calibration square.
  */
 export function exportFullScalePatternPdf(pieces: UniversalPatternPieceMm[], title: string): Uint8Array {
+  if(pieces.some(p=>p.developmentOnly)) throw new Error('Development pattern cutting exports are disabled. Use the estimated marker or consumption report.');
   const maxH = Math.max(400, ...pieces.map((p) => p.heightMm + 120));
   const totalW = Math.max(400, pieces.reduce((s, p) => s + p.widthMm + 60, 80));
 
@@ -370,7 +373,8 @@ export function exportFullScalePatternPdf(pieces: UniversalPatternPieceMm[], tit
 export function exportMarkerLayoutPdf(
   markers: FabricMarkerResultMm[],
   styleNumber: string,
-  buyerName: string
+  buyerName: string,
+  developmentOnly=false
 ): Uint8Array {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const active = markers.filter((m) => m.totalPiecesPlaced > 0);
@@ -382,7 +386,7 @@ export function exportMarkerLayoutPdf(
     doc.rect(0, 0, 297, 22, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(12);
-    doc.text(`ARINA GLOBAL SOURCING CO. — CAD MARKER LAYOUT (${m.markerId})`, 12, 10);
+    doc.text(developmentOnly?'DEVELOPMENT MARKER — NOT FOR CUTTING':`ARINA GLOBAL SOURCING CO. — CAD MARKER LAYOUT (${m.markerId})`, 12, 10);
     doc.setFontSize(9);
     doc.text(
       `Style: ${styleNumber} | Buyer: ${buyerName} | Fabric: ${m.fabricRole} (${m.fabrication}) | Strategy: ${m.selectedStrategy}`,
@@ -441,6 +445,7 @@ export function exportConsumptionExcelWorkbook(result: UniversalCadPipelineResul
     ['ARINA GLOBAL SOURCING CO. — UNIVERSAL CAD & FABRIC CONSUMPTION REPORT'],
     ['Generated At', result.generatedAt],
     ['Engineering Status', result.maturityStatus],
+    ...(result.developmentEstimate?[['USE RESTRICTION','DEVELOPMENT ESTIMATE ONLY — NOT FOR BULK CUTTING OR BOOKING']]:[]),
     ['Buyer Name', result.styleMeta.buyerName],
     ['Style Number', result.styleMeta.styleNumber],
     ['Product Description', result.styleMeta.productDescription],
@@ -463,6 +468,11 @@ export function exportConsumptionExcelWorkbook(result: UniversalCadPipelineResul
     ['Total Order Fabric Cost (USD)', result.totals.totalOrderCostUSD],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryRows), 'Executive Summary');
+  if(result.developmentEstimate){
+    const rows:any[][]=[['DEVELOPMENT ONLY — NOT FOR BULK CUTTING OR BOOKING'],...result.developmentEstimate.assumptions.map(a=>[a]),[],['Size','Panel length mm','Top mm','Mid mm','Bottom mm','Mid from top mm','Pocket width mm','Pocket length mm','Estimated fields']];
+    result.developmentEstimate.sizes.forEach(v=>rows.push([v.size,v.panelLengthMm,v.topMm,v.midMm,v.bottomMm,v.midPositionMm,v.pocketWidthMm,v.pocketLengthMm,v.estimatedFields.join('; ')]));
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'Development Assumptions');
+  }
 
   // Sheet 2: Fabric-by-Fabric Markers & Consumption
   const fabHeaders = [
@@ -545,7 +555,7 @@ export function exportConsumptionReportPdf(result: UniversalCadPipelineResult): 
   doc.setFontSize(14);
   doc.text('ARINA GLOBAL SOURCING CO.', 12, 11);
   doc.setFontSize(9);
-  doc.text('UNIVERSAL CAD PATTERN, MARKER & FABRIC CONSUMPTION REPORT', 12, 18);
+  doc.text(result.developmentEstimate?'DEVELOPMENT CONSUMPTION ESTIMATE — NOT FOR CUTTING':'UNIVERSAL CAD PATTERN, MARKER & FABRIC CONSUMPTION REPORT', 12, 18);
   doc.text(`STATUS: ${result.maturityStatus.toUpperCase()}`, 155, 11);
   doc.text(result.generatedAt.slice(0, 10), 155, 18);
 
@@ -647,6 +657,14 @@ export function exportConsumptionReportPdf(result: UniversalCadPipelineResult): 
     y += 5;
   }
 
+  if(result.developmentEstimate){
+    doc.addPage(); let devY=18;
+    doc.setFontSize(12);doc.text('DEVELOPMENT ONLY — NOT FOR BULK CUTTING OR BOOKING',12,devY);devY+=9;doc.setFontSize(9);
+    const write=(value:string)=>{for(const line of doc.splitTextToSize(value,185)){if(devY>275){doc.addPage();devY=18;}doc.text(line,12,devY);devY+=4.5;}devY+=2;};
+    result.developmentEstimate.assumptions.forEach(write);
+    write('Estimated dimensions (mm, before seam/shrink allowance)');
+    result.developmentEstimate.sizes.forEach(v=>write(v.size+': length '+v.panelLengthMm+', top/mid/hem '+v.topMm+'/'+v.midMm+'/'+v.bottomMm+', mid position '+v.midPositionMm+', pocket '+v.pocketWidthMm+' x '+v.pocketLengthMm+'; estimates: '+(v.estimatedFields.join('; ')||'geometry still estimated')));
+  }
   return new Uint8Array(doc.output('arraybuffer'));
 }
 

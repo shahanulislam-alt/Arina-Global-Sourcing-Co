@@ -1,6 +1,7 @@
 import { SmvCmCosting } from './SmvCmCosting';
 import type { ProductCmResult } from '../../services/productSmvCatalogue';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
+import { calculateCommercialCosting, DEFAULT_COMMERCIAL_COST_PCT, normalizeCommercialCostPct } from '../../services/commercialCosting';
 import React, { useState, useEffect, useRef } from 'react';
 import {readDevelopmentFobHandoff,type DevelopmentFobHandoff} from '../../services/cad/developmentFobBridge';
 import {
@@ -61,12 +62,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [otherCost, setOtherCost] = useState<number>(0.25); // Other cost (overhead, rejection/defect allowance, inspection)
   const [printEmbroideryCost, setPrintEmbroideryCost] = useState<number>(0.45); // Print/Embroidery cost (screen print / embroidery)
   const [washingCost, setWashingCost] = useState<number>(0.2); // Washing cost (enzyme/silicone softener wash)
-  const [commercialCost, setCommercialCost] = useState<number>(0.25); // Commercial cost (bank L/C, insurance, inland transport to Chittagong)
+  const [commercialCostPct, setCommercialCostPct] = useState<number>(DEFAULT_COMMERCIAL_COST_PCT);
 
-  // Direct Total Making Cost Adjustment Override
-  const sumOfMakingLineItems =
-    sewingCost + accessoriesCost + otherCost + printEmbroideryCost + washingCost + commercialCost;
-  const [customTotalMakingCost, setCustomTotalMakingCost] = useState<number>(sumOfMakingLineItems);
+  // Direct Total Making Cost Adjustment Override (inclusive of commercial cost)
+  const [customTotalMakingCost, setCustomTotalMakingCost] = useState<number>(0);
   const [isManualMakingOverride, setIsManualMakingOverride] = useState<boolean>(false);
   const [savedConsumptionList, setSavedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
     listStyleConsumptionRecords()
@@ -79,8 +78,18 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [developmentCostsConfirmed,setDevelopmentCostsConfirmed]=useState(false);
   const hydratedRef=useRef(false);
 
+  // Commercial cost is derived from USD/pc values, never from the rounded FOB
+  // or from a total that already contains commercial cost.
+  const calculatedFabricCostPerPc = developmentDraft ? developmentDraft.fabricCostPerPcUSD : cadConsumptionPerPc * fabricUnitPrice;
+  const nonCommercialMakingCost = sewingCost + accessoriesCost + otherCost + printEmbroideryCost + washingCost;
+  const { commercialCost, commercialCostBase, sumOfMakingLineItems, effectiveMakingCost } =
+    calculateCommercialCosting(calculatedFabricCostPerPc, nonCommercialMakingCost, commercialCostPct,
+      isManualMakingOverride ? customTotalMakingCost : undefined);
+
   const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
     setStyleNumber(rec.styleNumber);
+    setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
+    setIsManualMakingOverride(false);
     setBuyerName(rec.buyerName || '');
     setDescription(rec.styleName || rec.productCategory || '');
     setFabric(rec.fabricName || '');
@@ -97,13 +106,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     setMatchedConsumption(rec);
   };
 
-  // When individual line items change and not in manual override mode, keep customTotalMakingCost in sync
-  useEffect(() => {
-    if (!isManualMakingOverride) {
-      setCustomTotalMakingCost(Math.round(sumOfMakingLineItems * 1000) / 1000);
-    }
-  }, [sumOfMakingLineItems, isManualMakingOverride]);
-
   // Load latest consumption calculated from Universal AI CAD / Inquiry Consumption by Style No.
   useEffect(() => {
     if(hydratedRef.current)return;
@@ -112,7 +114,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if(draft){
       setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
       setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setFabricUnitPrice(draft.fabricCostPerPcUSD/draft.grossYardsPerPc);setOrderQty(draft.orderQuantity||0);
-      setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCost(0);setIsManualMakingOverride(false);setAppliedSmv(null);
+      setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);setIsManualMakingOverride(false);setAppliedSmv(null);
       return;
     }
     setSavedConsumptionList(listStyleConsumptionRecords());
@@ -153,6 +155,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   const handleStyleNumberChange = (nextStyleNo: string) => {
     if(developmentDraft)return;
+    if (nextStyleNo !== styleNumber) {
+      setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
+      setIsManualMakingOverride(false);
+    }
     setStyleNumber(nextStyleNo);
     const match = getStyleConsumptionByStyleNo(nextStyleNo);
     if (match) {
@@ -163,16 +169,12 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     }
   };
 
-  // Active Total Making Cost to use in calculations
-  const effectiveMakingCost = isManualMakingOverride ? customTotalMakingCost : sumOfMakingLineItems;
-
   // Factory Margin & Calculation
   const [upliftPct] = useState<number>(5.0); // User-requested quotation uplift; not a profit margin.
   const [hasSaved, setHasSaved] = useState(false);
 
-  // Fabric Cost Calculation based on CAD Consumption
-  const calculatedFabricCostPerPc = developmentDraft ? developmentDraft.fabricCostPerPcUSD : cadConsumptionPerPc * fabricUnitPrice;
-  useEffect(()=>{setDevelopmentCostsConfirmed(false);},[effectiveMakingCost,orderQty,sewingCost,accessoriesCost,otherCost,printEmbroideryCost,washingCost,commercialCost]);
+  // Invalidate development confirmation if any costing input changes.
+  useEffect(()=>{setDevelopmentCostsConfirmed(false);},[calculatedFabricCostPerPc,effectiveMakingCost,orderQty,sewingCost,accessoriesCost,otherCost,printEmbroideryCost,washingCost,commercialCost,commercialCostPct]);
   const calculatedFabricCostPerDoz = calculatedFabricCostPerPc * 12;
 
   // Total Manufacturing Cost before margin
@@ -228,6 +230,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if(developmentDraft)return;
     setAppliedSmv(null);
     setIsManualMakingOverride(false);
+    setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
     setMatchedConsumption(null);
     setDescription(''); setFabric('');
     if (presetKey === 'knit_tee') {
@@ -241,7 +244,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOtherCost(0.2);
       setPrintEmbroideryCost(0.45);
       setWashingCost(0.2);
-      setCommercialCost(0.25);
     } else if (presetKey === 'woven_parka') {
       setStyleNumber('GF-2026-JK01');
       setBuyerName('Target Sourcing Services');
@@ -253,7 +255,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOtherCost(0.65);
       setPrintEmbroideryCost(0.5);
       setWashingCost(1.2);
-      setCommercialCost(0.6);
     } else if (presetKey === 'french_terry_hoodie') {
       setStyleNumber('GF-2026-HD07');
       setBuyerName('Inditex (Zara / Pull&Bear)');
@@ -265,7 +266,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOtherCost(0.35);
       setPrintEmbroideryCost(0.85);
       setWashingCost(0.45);
-      setCommercialCost(0.35);
     } else if (presetKey === 'denim_jeans') {
       setStyleNumber('GF-2026-DN04');
       setBuyerName('Next Sourcing Limited');
@@ -277,7 +277,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOtherCost(0.4);
       setPrintEmbroideryCost(0.25);
       setWashingCost(1.85);
-      setCommercialCost(0.45);
     }
     setHasSaved(false);
   };
@@ -323,6 +322,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       printEmbroideryCostPerPc: printEmbroideryCost,
       washingCostPerPc: washingCost,
       commercialCostPerPc: commercialCost,
+      commercialCostPct,
+      commercialCostBasePerPc: commercialCostBase,
       totalMakingCostPerPc: effectiveMakingCost,
     };
 
@@ -364,7 +365,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         `Print / Embroidery Cost: $${printEmbroideryCost.toFixed(3)} / pc | $${(printEmbroideryCost * 12).toFixed(2)} / doz`,
         `Washing Cost: $${washingCost.toFixed(3)} / pc | $${(washingCost * 12).toFixed(2)} / doz`,
         `Other Cost (Overhead & Defect Allow.): $${otherCost.toFixed(3)} / pc | $${(otherCost * 12).toFixed(2)} / doz`,
-        `Commercial Cost (L/C, Port & Transport): $${commercialCost.toFixed(3)} / pc | $${(commercialCost * 12).toFixed(2)} / doz`,
+        `Commercial Cost (${commercialCostPct}% of $${commercialCostBase.toFixed(4)} pre-commercial cost): $${commercialCost.toFixed(4)} / pc | $${(commercialCost * 12).toFixed(2)} / doz`,
         '',
         `TOTAL MAKING COST (PER PC): $${effectiveMakingCost.toFixed(3)}`,
         `TOTAL MAKING COST (PER DOZ): $${(effectiveMakingCost * 12).toFixed(2)}`,
@@ -462,7 +463,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       {developmentDraft && <section className="rounded-lg bg-amber-50 border border-amber-300 p-4 text-sm text-amber-900 space-y-2" role="region" aria-label="Development FOB estimate">
         <h2 className="font-bold">DEVELOPMENT FOB ESTIMATE — NOT AN OFFICIAL QUOTE</h2>
         <p>Estimated barrel-pant marker: {developmentDraft.grossYardsPerPc} yd/pc, fabric cost USD {developmentDraft.fabricCostPerPcUSD.toFixed(3)}/pc. Fabric price is a blended rate across allocated qualities. Change fabric settings in CAD Tab 3 and regenerate if needed.</p>
-        <p>Making costs start at zero. Enter actual CM, accessories (including elastic), commercial, washing, print and other costs. No approved cost sheet or official quotation can be saved from this estimate.</p>
+        <p>Enter actual CM, accessories (including elastic), washing, print and other costs. Commercial cost is calculated automatically at the displayed percentage; confirm this estimate before export. No approved cost sheet or official quotation can be saved from this estimate.</p>
         <details><summary className="font-semibold cursor-pointer">Review pattern assumptions</summary><ul className="list-disc pl-5">{developmentDraft.assumptions.map(a=><li key={a}>{a}</li>)}</ul></details>
         <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={developmentCostsConfirmed} onChange={e=>setDevelopmentCostsConfirmed(e.target.checked)} /> I reviewed all making costs and fabric assumptions for this indicative FOB estimate.</label>
       </section>}
@@ -850,27 +851,38 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                 </div>
               </div>
 
-              {/* Commercial Cost */}
-              <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors">
-                <div>
-                  <span className="font-bold text-slate-900 block">Commercial Cost</span>
-                  <span className="text-[11px] text-slate-500">
-                    Bank L/C charges, insurance, port handling & inland transport to Chittagong
+              {/* Commercial Cost — rate entered as a percentage; USD amount derived automatically */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-lg border border-teal-200 bg-teal-50/40">
+                <div className="min-w-0 flex-1">
+                  <span className="font-bold text-slate-900 block">Commercial Cost ({commercialCostPct}% Auto)</span>
+                  <span className="text-[11px] text-slate-500 block">
+                    Bank L/C, insurance, port handling & inland transport to Chittagong
+                  </span>
+                  <span className="text-[11px] text-teal-700 block">
+                    {commercialCostPct}% × ${commercialCostBase.toFixed(4)} (fabric + making before commercial and quote uplift)
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-slate-400 font-mono">$</span>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={commercialCost}
-                    onChange={(e) => {
-                      setIsManualMakingOverride(false);
-                      setCommercialCost(parseFloat(e.target.value) || 0);
-                    }}
-                    className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-right font-mono font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
-                  />
-                  <span className="text-[10px] text-slate-400 font-mono w-10">/pc</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+                    <input
+                      aria-label="Commercial cost percentage"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={commercialCostPct}
+                      onChange={(e) => {
+                        setIsManualMakingOverride(false);
+                        setCommercialCostPct(normalizeCommercialCostPct(Number(e.target.value)));
+                      }}
+                      className="w-16 rounded border border-teal-300 bg-white px-2 py-1 text-right font-mono font-bold text-teal-800 focus:border-teal-600 focus:outline-none"
+                    />
+                    %
+                  </label>
+                  <output aria-label="Calculated commercial cost per piece" className="font-mono font-bold text-teal-800 bg-white border border-teal-200 rounded px-2 py-1">
+                    ${commercialCost.toFixed(4)}
+                  </output>
+                  <span className="text-[10px] text-slate-500 font-mono">/pc</span>
                 </div>
               </div>
             </div>
@@ -885,7 +897,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   3. Total Making Cost (Editable & Changeable)
                 </span>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  You can directly change the Total Making Cost below; the FOB cost will automatically recalculate.
+                  Total making includes commercial cost. Editing this total sets a negotiated override; reset to return to the itemized calculation. The total cannot be below the commercial charge on fabric alone.
                 </p>
               </div>
 
@@ -911,7 +923,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   <input
                     type="number"
                     step="0.05"
-                    value={displayUnit === 'perDoz' ? customTotalMakingCost * 12 : customTotalMakingCost}
+                    value={Number((effectiveMakingCost * mult).toFixed(4))}
                     onChange={(e) => {
                       const val = parseFloat(e.target.value) || 0;
                       handleTotalMakingCostChange(displayUnit === 'perDoz' ? val / 12 : val);

@@ -22,7 +22,7 @@ export const FabricConsumptionCalculator: React.FC<FabricConsumptionCalculatorPr
   // Documented non-duplicated wastage percentages
   const [knittingWastagePct, setKnittingWastagePct] = useState<number>(2.5);
   const [dyeingWastagePct, setDyeingWastagePct] = useState<number>(3.0);
-  const [cuttingWastePct, setCuttingWastePct] = useState<number>(2.0);
+  const [cuttingWastePct, setCuttingWastePct] = useState<number>(2.5);
 
   const [transferNotice, setTransferNotice] = useState<string | null>(null);
 

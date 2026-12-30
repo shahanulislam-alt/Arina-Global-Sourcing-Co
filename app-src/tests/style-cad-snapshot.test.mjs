@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cadStyleKey, cadSnapshotStorageKey, validCadStyleKey, completeCadReport, makeCadSnapshot, isStyleCadSnapshot, loadCadSnapshot, saveCadSnapshot, matchingCadRevision, isOutdatedCadSnapshot, CAD_ENGINE_REVISION } from '../src/services/cad/styleCadSnapshot.ts';
+import { cadStyleKey, cadSnapshotStorageKey, validCadStyleKey, completeCadReport, makeCadSnapshot, isStyleCadSnapshot, loadCadSnapshot, saveCadSnapshot, matchingCadRevision, isOutdatedCadSnapshot, predatesWastageStandard, CAD_ENGINE_REVISION } from '../src/services/cad/styleCadSnapshot.ts';
 import { memberCanUse } from '../worker/accessPermissions.ts';
 
 function fixture(style='ISOLDE-2354', qty=3000) {
@@ -83,6 +83,8 @@ test('reports saved before the marker engine correction are flagged for recalcul
  assert.ok(isStyleCadSnapshot(legacy,'ISOLDE-2354'));
  assert.equal(isOutdatedCadSnapshot(legacy),true);
  assert.equal(isOutdatedCadSnapshot({...current,engineRevision:CAD_ENGINE_REVISION-1}),true);
- // Flat-knit yarn reports have no fabric marker and are unaffected by nesting corrections.
- assert.equal(isOutdatedCadSnapshot({...legacy,report:{...legacy.report,markersByFabric:[]}}),false);
+ // Flat-knit yarn reports are included because their standard wastage changed as well.
+ assert.equal(isOutdatedCadSnapshot({...legacy,report:{...legacy.report,markersByFabric:[]}}),true);
+ assert.equal(predatesWastageStandard({...current,engineRevision:3}),true);
+ assert.equal(predatesWastageStandard(current),false);
 });

@@ -27,6 +27,8 @@ import {
 import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
+import { WastagePanel } from '../common/WastagePanel';
+import { adjustForWastage, type WastageCategory } from '../../services/wastagePolicy';
 import {
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
@@ -77,6 +79,19 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [developmentDraft,setDevelopmentDraft]=useState<DevelopmentFobHandoff|null>(null);
   const [developmentCostsConfirmed,setDevelopmentCostsConfirmed]=useState(false);
   const hydratedRef=useRef(false);
+  const [wastageCategory,setWastageCategory]=useState<WastageCategory>('Circular Knit');
+  // Loaded gross consumption and the wastage already inside it. null = manual entry with unknown wastage.
+  const [wastageBase,setWastageBase]=useState<{gross:number;pct:number;fabricCost:number}|null>(null);
+  const [wastagePct,setWastagePct]=useState<number|null>(null);
+  const loadWastage=(base:{gross:number;pct:number;fabricCost:number}|null)=>{setWastageBase(base);setWastagePct(base?Number(base.pct.toFixed(2)):null);};
+  const handleWastageChange=(category:WastageCategory,pct:number)=>{
+    setWastageCategory(category);
+    if(!wastageBase)return;
+    const gross=adjustForWastage(wastageBase.gross,wastageBase.pct,pct);
+    setWastagePct(pct);
+    setCadConsumptionPerPc(gross);
+    if(developmentDraft)setDevelopmentDraft({...developmentDraft,grossYardsPerPc:gross,wastagePct:pct,fabricCostPerPcUSD:adjustForWastage(wastageBase.fabricCost,wastageBase.pct,pct)});
+  };
 
   // Commercial cost is derived from USD/pc values, never from the rounded FOB
   // or from a total that already contains commercial cost.
@@ -104,6 +119,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOrderQty(rec.orderQuantity);
     }
     setMatchedConsumption(rec);
+    setWastageCategory(rec.department === 'sweater' ? 'Knitwear' : rec.department === 'woven' ? 'Woven' : 'Circular Knit');
+    // Net and gross give the allowance actually applied, including multi-fabric styles.
+    loadWastage(rec.grossConsumptionPerPc > 0 && rec.netConsumptionPerPc > 0
+      ? { gross: rec.grossConsumptionPerPc, pct: (rec.grossConsumptionPerPc / rec.netConsumptionPerPc - 1) * 100, fabricCost: 0 } : null);
   };
 
   // Load latest consumption calculated from Universal AI CAD / Inquiry Consumption by Style No.
@@ -113,7 +132,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     const draft=readDevelopmentFobHandoff();
     if(draft){
       setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
-      setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setFabricUnitPrice(draft.fabricCostPerPcUSD/draft.grossYardsPerPc);setOrderQty(draft.orderQuantity||0);
+      setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setFabricUnitPrice(Number((draft.fabricCostPerPcUSD/draft.grossYardsPerPc).toFixed(3)));
+      setWastageCategory(draft.wastageCategory??'Woven');loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD}:null);setOrderQty(draft.orderQuantity||0);
       setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);setIsManualMakingOverride(false);setAppliedSmv(null);
       return;
     }
@@ -164,7 +184,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if (match) {
       applyConsumptionRecord(match);
     } else {
-      setMatchedConsumption(null);
+      setMatchedConsumption(null);loadWastage(null);
       setDescription(''); setFabric(''); setBuyerName('');
     }
   };
@@ -189,7 +209,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const {totalUSD: totalOrderValueUSD} = buyerAmounts(calculatedFOBPerPc,orderQty);
   const generateQuotation = () => {
     setQuoteError('');
-    if(developmentDraft){setQuoteError('Development estimates cannot generate official buyer quotations. Export a clearly labelled estimate instead.');return;}
+    if(developmentDraft&&!isManualMakingOverride&&sewingCost<=0){setQuoteError('Enter or apply the CM cost before preparing a quotation.');return;}
+    if(developmentDraft&&!developmentCostsConfirmed){setQuoteError('Tick the box above the button to confirm you reviewed the costs and fabric assumptions.');return;}
     if (staleSmv) { setQuoteError('Recalculate or enter CM for this style before generating a quotation.'); return; }
     try {
       const company = storageService.getCompanyProfile();
@@ -197,6 +218,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         styleNumber, buyerName, description, fabric, quantity:orderQty, fob:calculatedFOBPerPc,
         consumption:cadConsumptionPerPc, unit:cadUnit, buyers:storageService.getBuyers(),
         companyName:company.companyName, companyAddress:company.officeAddress || company.factoryAddress,
+        isEstimate:!!developmentDraft,
       });
       storageService.saveQuotation(quote);
       if (!storageService.getQuotations().some(q => q.id === quote.id)) {
@@ -231,7 +253,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     setAppliedSmv(null);
     setIsManualMakingOverride(false);
     setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
-    setMatchedConsumption(null);
+    setMatchedConsumption(null);loadWastage(null);
     setDescription(''); setFabric('');
     if (presetKey === 'knit_tee') {
       setStyleNumber('GF-2026-TS08');
@@ -298,6 +320,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       freightCostPerPc: 0.35,
       factoryMarginPct: 0,
       fobUpliftPct: upliftPct,
+      ...(wastagePct !== null ? { fabricWastagePct: wastagePct } : {}),
       calculatedFOBPerPc: calculatedFOBPerPc,
       calculatedFOBPerDoz: calculatedFOBPerDoz,
       status: 'Approved',
@@ -347,6 +370,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         '',
         '--- CAD FABRIC CONSUMPTION ---',
         `CAD Consumption Per Pc: ${cadConsumptionPerPc} ${cadUnit}/pc`,
+        ...(wastagePct !== null ? [`Fabric Wastage Included: ${wastagePct}% (${wastageCategory})`] : []),
         `CAD Consumption Per Dozen: ${(cadConsumptionPerPc * 12).toFixed(3)} ${cadUnit}/doz`,
         `Fabric Unit Price: $${fabricUnitPrice.toFixed(2)} / ${cadUnit}`,
         `Calculated Fabric Cost Per Pc: $${calculatedFabricCostPerPc.toFixed(3)}`,
@@ -463,7 +487,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       {developmentDraft && <section className="rounded-lg bg-amber-50 border border-amber-300 p-4 text-sm text-amber-900 space-y-2" role="region" aria-label="Development FOB estimate">
         <h2 className="font-bold">DEVELOPMENT FOB ESTIMATE — NOT AN OFFICIAL QUOTE</h2>
         <p>Estimated barrel-pant marker: {developmentDraft.grossYardsPerPc} yd/pc, fabric cost USD {developmentDraft.fabricCostPerPcUSD.toFixed(3)}/pc. Fabric price is a blended rate across allocated qualities. Change fabric settings in CAD Tab 3 and regenerate if needed.</p>
-        <p>Enter actual CM, accessories (including elastic), washing, print and other costs. Commercial cost is calculated automatically at the displayed percentage; confirm this estimate before export. No approved cost sheet or official quotation can be saved from this estimate.</p>
+        <p>Enter actual CM, accessories (including elastic), washing, print and other costs. Commercial cost is calculated automatically at the displayed percentage; confirm this estimate before export. A quotation from this estimate is marked Indicative; an approved cost sheet needs a verified CAD marker.</p>
         <details><summary className="font-semibold cursor-pointer">Review pattern assumptions</summary><ul className="list-disc pl-5">{developmentDraft.assumptions.map(a=><li key={a}>{a}</li>)}</ul></details>
         <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={developmentCostsConfirmed} onChange={e=>setDevelopmentCostsConfirmed(e.target.checked)} /> I reviewed all making costs and fabric assumptions for this indicative FOB estimate.</label>
       </section>}
@@ -608,6 +632,11 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               )}
             </div>
 
+            <WastagePanel category={wastageCategory} pct={wastagePct} disabled={!wastageBase} onChange={handleWastageChange}
+              note={wastageBase
+                ? `Marker consumption without wastage: ${adjustForWastage(wastageBase.gross,wastageBase.pct,0)} ${cadUnit}/pc. The percentage replaces the previous allowance; it is not added twice.`
+                : 'Load a saved CAD consumption to adjust its wastage. A consumption typed by hand is used exactly as entered.'} />
+
             {/* Fabric Unit Selection: Per Kg vs Per Yard */}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
@@ -658,7 +687,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                     step="0.001"
                     value={cadConsumptionPerPc}
                     readOnly={!!developmentDraft}
-                    onChange={(e) => setCadConsumptionPerPc(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => {setCadConsumptionPerPc(parseFloat(e.target.value) || 0);loadWastage(null);}}
                     className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                   <span className="absolute right-3 top-2 text-[10px] font-mono text-slate-400">
@@ -1138,15 +1167,17 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               <label>Buyer name<input className="block w-full border rounded p-2" value={buyerName} onChange={e=>setBuyerName(e.target.value)} /></label>
               <label>Style description<input className="block w-full border rounded p-2" value={description} onChange={e=>setDescription(e.target.value)} /></label>
               <label>Fabric specification<input className="block w-full border rounded p-2" value={fabric} onChange={e=>setFabric(e.target.value)} /></label>
+              {developmentDraft && <label className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900"><input type="checkbox" className="mt-0.5" checked={developmentCostsConfirmed} onChange={e=>{setDevelopmentCostsConfirmed(e.target.checked);setQuoteError('');}} /><span>I reviewed all costs and fabric assumptions. This style uses an estimated marker, so the quotation will be marked <strong>Indicative</strong> until the sample and final CAD are approved.</span></label>}
+              {staleSmv && <p className="text-amber-800">Recalculate or enter CM for this style to enable the quotation.</p>}
               {quoteError && <p role="alert" className="text-red-700">{quoteError}</p>}
             </div>
             <button
               onClick={generateQuotation}
-              disabled={staleSmv || !!developmentDraft}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs transition-colors"
+              disabled={staleSmv}
+              className="w-full disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs transition-colors"
             >
               <FileSpreadsheet className="h-4 w-4" />
-              <span>Generate Official Buyer Quotation</span>
+              <span>{developmentDraft ? 'Generate Indicative Buyer Quotation' : 'Generate Official Buyer Quotation'}</span>
               <ArrowRight className="h-4 w-4 ml-1" />
             </button>
           </div>

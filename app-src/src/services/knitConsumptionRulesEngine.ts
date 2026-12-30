@@ -1,3 +1,4 @@
+import { STANDARD_WASTAGE_PCT } from './wastagePolicy';
 export type KnitProductType =
   | 'tshirt'
   | 'polo'
@@ -116,7 +117,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 220,
       cuttableWidthInch: 60,
       markerEfficiencyPct: 86,
-      wastagePct: 8,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -140,7 +141,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 240,
       cuttableWidthInch: 62,
       markerEfficiencyPct: 85,
-      wastagePct: 8.5,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -167,7 +168,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 400, // 2x2 Rib
       cuttableWidthInch: 66,
       markerEfficiencyPct: 84,
-      wastagePct: 9,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -189,7 +190,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 380,
       cuttableWidthInch: 64,
       markerEfficiencyPct: 85,
-      wastagePct: 8.5,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -215,7 +216,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 390,
       cuttableWidthInch: 64,
       markerEfficiencyPct: 84,
-      wastagePct: 8.5,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -240,7 +241,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 320,
       cuttableWidthInch: 62,
       markerEfficiencyPct: 87,
-      wastagePct: 7.5,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -263,7 +264,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 220,
       cuttableWidthInch: 60,
       markerEfficiencyPct: 82,
-      wastagePct: 9,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
   {
@@ -285,7 +286,7 @@ export const KNIT_PRODUCT_PRESETS: KnitProductPresetMeta[] = [
       ribGsm: 225,
       cuttableWidthInch: 58,
       markerEfficiencyPct: 85,
-      wastagePct: 8,
+      wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
     },
   },
 ];
@@ -320,7 +321,7 @@ export const DEFAULT_KNIT_INPUTS: KnitConsumptionInputs = {
   secondaryGsm: 160,
   cuttableWidthInch: 60,
   markerEfficiencyPct: 86,
-  wastagePct: 8,
+  wastagePct: STANDARD_WASTAGE_PCT['Circular Knit'],
 };
 
 export function createInputsForKnitProduct(

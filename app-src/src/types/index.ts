@@ -303,6 +303,7 @@ export interface FobCostingSheet {
   freightCostPerPc: number;
   factoryMarginPct: number;
   fobUpliftPct?: number;
+  fabricWastagePct?: number;
   calculatedFOBPerPc: number;
   calculatedFOBPerDoz: number;
   status: 'Draft' | 'Sent to Buyer' | 'Approved' | 'Revision Requested';
@@ -358,6 +359,8 @@ export interface BuyerQuotation {
     totalUSD: number;
   }>;
   totalAmountUSD: number;
+  /** Priced from an estimated development marker; must be shown as indicative. */
+  isEstimate?: boolean;
   specialNotes: string;
   status: 'Pending' | 'Sent' | 'Accepted' | 'Declined';
 }

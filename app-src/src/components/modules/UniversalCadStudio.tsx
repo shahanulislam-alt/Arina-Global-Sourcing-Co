@@ -707,6 +707,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           </div>
 
           <div>
+            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Style Name</label>
+            <input type="text" value={productDescription} onChange={(e) => {setProductDescription(e.target.value); invalidatePlan();}}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900" />
+          </div>
+
+          <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Style Number</label>
             <input
               type="text"

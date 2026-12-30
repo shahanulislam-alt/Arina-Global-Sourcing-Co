@@ -1,3 +1,4 @@
+import { MAX_CAD_SNAPSHOT_BYTES, cadStyleKey, validCadStyleKey, cadSnapshotStorageKey, isStyleCadSnapshot, matchingCadRevision, type StyleCadSnapshot } from '../src/services/cad/styleCadSnapshot';
 import { CAMPAIGNS_KEY, CAMPAIGN_SETTINGS_KEY, SOCIAL_PROFILES_KEY, CAMPAIGN_CRON, campaignSpec, campaignTemplate, validateProfiles, LEAD_STAGES, type Campaign, type SocialProfiles } from './marketingCampaigns';
 import { verifyAccessIdentity, type AccessConfig } from './accessAuth';
 import { MEMBERS_KEY, adminEmails, normalizeEmail, validEmail, memberCanUse, memberDataKey, type Member } from './accessPermissions';
@@ -661,6 +662,33 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
       return new Response(bytes, {headers: {'Content-Type':match[1], 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'}});
     }
     return jsonResponse({error:'Method not allowed'},405);
+  }
+
+  // Private saved CAD projects, stored one style per key rather than growing the workspace blob.
+  // The caller's authenticated workspace determines the namespace; request data never supplies an owner.
+  if (path === '/api/cad-style-project') {
+    const style = cadStyleKey(url.searchParams.get('style') || '');
+    if (!validCadStyleKey(style)) return jsonResponse({error:'Enter a valid style number.'},400);
+    const key = cadSnapshotStorageKey(memberEmail ? 'member:' + memberEmail : 'admin', style);
+    if (method === 'GET') {
+      const snapshot = await env.ARINA_KV.get<StyleCadSnapshot>(key, 'json');
+      if (snapshot && !isStyleCadSnapshot(snapshot, style)) return jsonResponse({error:'Saved project is invalid.'},500);
+      return jsonResponse({snapshot: snapshot || null});
+    }
+    if (method === 'PUT') {
+      if (Number(request.headers.get('Content-Length') || 0) > MAX_CAD_SNAPSHOT_BYTES) return jsonResponse({error:'CAD project is too large.'},413);
+      const raw = await request.text();
+      if (new TextEncoder().encode(raw).length > MAX_CAD_SNAPSHOT_BYTES) return jsonResponse({error:'CAD project is too large.'},413);
+      let body: {snapshot?:unknown; expectedSavedAt?:unknown};
+      try { body = JSON.parse(raw); } catch { return jsonResponse({error:'Invalid CAD project JSON.'},400); }
+      if (!body || !isStyleCadSnapshot(body.snapshot, style) || !(body.expectedSavedAt === null || typeof body.expectedSavedAt === 'string')) return jsonResponse({error:'Incomplete or mismatched CAD project.'},400);
+      const existing = await env.ARINA_KV.get<StyleCadSnapshot>(key,'json');
+      if (!matchingCadRevision(existing, body.expectedSavedAt)) return jsonResponse({error:'A newer or previously saved report exists; reload it before replacing.'},409);
+      const savedAt = new Date().toISOString();
+      await env.ARINA_KV.put(key, JSON.stringify({...body.snapshot, savedAt}));
+      return jsonResponse({ok:true,savedAt});
+    }
+    return jsonResponse({error:'Method not allowed.'},405);
   }
 
   // -----------------------------------------------------------

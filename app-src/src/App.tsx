@@ -223,8 +223,11 @@ export default function App() {
         return <MeasurementChartUpload onNavigate={(mod) => setActiveModule(mod)} />;
 
       // • Universal AI CAD, Pattern, Grading & Marker Studio
-      case 'universal-cad':
-        return <UniversalCadStudio key={cadCatalogStyle?.id || 'standalone'} catalogStyle={cadCatalogStyle} onNavigate={(mod) => setActiveModule(mod)} />;
+      case 'universal-cad': {
+        const savedNumber = storageService.getActiveCadStyle()?.trim().toUpperCase();
+        const style = cadCatalogStyle || storageService.getStyles().find(s => savedNumber && s.styleNumber.trim().toUpperCase() === savedNumber);
+        return <UniversalCadStudio key={style?.id || 'standalone'} catalogStyle={style} cloudBacked={runtime === 'worker'} onNavigate={(mod) => setActiveModule(mod)} />;
+      }
 
       // • Consumption (Knit/Woven/Sweater dept)
       case 'inquiry-consumption':

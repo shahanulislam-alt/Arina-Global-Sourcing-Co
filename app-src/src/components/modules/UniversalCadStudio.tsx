@@ -5,7 +5,9 @@ import { DEVELOPMENT_FOB_KEY, developmentFobHandoff } from '../../services/cad/d
 import type {PiecePlan} from '../../services/cad/piecePlan';
 import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { storageService } from '../../services/storageService';
+import { cadStyleKey, validCadStyleKey, completeCadReport, makeCadSnapshot, loadCadSnapshot, saveCadSnapshot, type StyleCadSnapshot } from '../../services/cad/styleCadSnapshot';
 import {
   Activity,
   AlertTriangle,
@@ -67,7 +69,7 @@ import {
   mapDescriptionToCanonicalParam,
   validateCriticalMeasurements,
 } from '../../services/cad/measurementExtractor';
-import { executeUniversalCadPipeline } from '../../services/cad/universalPipelineService';
+import { executeUniversalCadPipeline, type RunUniversalPipelineInput } from '../../services/cad/universalPipelineService';
 import {
   exportConsumptionExcelWorkbook,
   exportConsumptionReportPdf,
@@ -87,6 +89,7 @@ import {
 interface UniversalCadStudioProps {
   onNavigate?: (module: NavigationModule) => void;
   catalogStyle?: GarmentStyle;
+  cloudBacked?: boolean;
 }
 
 type StudioTab = 'vision' | 'measurements' | 'fabrics' | 'patterns' | 'markers' | 'report';
@@ -137,7 +140,7 @@ const CANONICAL_PARAM_OPTIONS: Array<{ value: CanonicalGeometryParam; label: str
   { value: 'unmapped', label: 'Unmapped (Preserve Only)' },
 ];
 
-export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNavigate, catalogStyle }) => {
+export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNavigate, catalogStyle, cloudBacked = true }) => {
   const [savedCatalog] = useState(() => catalogStyle ? readCatalogChart(catalogStyle.id) : null);
   const initialTemplate = findTemplateById(catalogStyle ? (savedCatalog?.templateId || catalogTemplateId(catalogStyle)) : 'tshirt_basic');
   const blankCatalogChart = (templateId: string): MeasurementExtractionResult => {
@@ -155,7 +158,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   // Style Meta
   const [buyerName, setBuyerName] = useState(catalogStyle?.buyerName || 'H&M Hennes & Mauritz GBC');
-  const [styleNumber, setStyleNumber] = useState(catalogStyle?.styleNumber || 'AGS-CAD-2026-TS01');
+  const [styleNumber, setStyleNumber] = useState(catalogStyle?.styleNumber || storageService.getActiveCadStyle() || 'AGS-CAD-2026-TS01');
   const [productDescription, setProductDescription] = useState(catalogStyle?.styleName || catalogStyle?.styleDescription || initialTemplate.name);
   const [season, setSeason] = useState(catalogStyle?.season || 'SS27');
   const [orderQuantity, writeQuantity] = useState<number>(catalogStyle ? (Number(catalogStyle.totalOrderQty) || 0) : 12000);
@@ -197,7 +200,15 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   // Pipeline Output & Status
   const [isRunning, setIsRunning] = useState(false);
-  const [pipelineResult, setPipelineResult] = useState<UniversalCadPipelineResult | null>(null);
+  const [rawPipelineResult, setPipelineResult] = useState<UniversalCadPipelineResult | null>(null);
+  const [resultStale, setResultStale] = useState(false);
+  // Preserve the old geometry preview only while editing manual pattern adjustments. Never export/sync it.
+  const pipelineResult = resultStale && activeTab !== 'patterns' ? null : rawPipelineResult;
+  const [savedSnapshot, setSavedSnapshot] = useState<StyleCadSnapshot | null>(null);
+  const [pendingSnapshot, setPendingSnapshot] = useState<StyleCadSnapshot | null>(null);
+  const [snapshotBusy, setSnapshotBusy] = useState(true);
+  const [snapshotError, setSnapshotError] = useState('');
+  const loadEpoch = useRef(0);
   const [notice, setNotice] = useState<string | null>(() => catalogStyle ? (savedCatalog ? `Loaded ${catalogStyle.styleNumber} with ${savedCatalog.chart.rows.length} saved customer POMs. Review measurements, ratios and fabric details.` : `Loaded catalog style ${catalogStyle.styleNumber}, its reference images and fabric details. Upload the customer measurement chart in Tab 2; benchmark values are not substituted.`) : null);
   const [dxfAuditResult, setDxfAuditResult] = useState<ReturnType<typeof validateAamaDxfSyntax> | null>(null);
   const jsonBackupInputRef = useRef<HTMLInputElement | null>(null);
@@ -209,7 +220,104 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const invalidatePlan=()=>{
     setPipelineResult(null);
+    setResultStale(false);
+    setPendingSnapshot(null);
     setApprovedByTechnician(false);
+    setDxfAuditResult(null);
+  };
+  const savedForStyle = savedSnapshot && cadStyleKey(savedSnapshot.inputs.styleNumber) === cadStyleKey(styleNumber) ? savedSnapshot : null;
+  const savedReportCurrent = !!savedForStyle && !resultStale && rawPipelineResult?.generatedAt === savedForStyle.report.generatedAt;
+  const restoreSavedProject = (saved: StyleCadSnapshot) => {
+    const input = saved.inputs;
+    const report = saved.report;
+    setSelectedFamily('All');
+    setTemplateId(input.templateId);
+    setBuyerName(input.buyerName);
+    setStyleNumber(input.styleNumber);
+    setProductDescription(input.productDescription);
+    setSeason(input.season);
+    writeQuantity(input.orderQuantity);
+    setImages(input.images);
+    writeExtraction(input.measurementExtraction);
+    writeFabrics(input.fabrics);
+    writeRatios(input.sizeRatios);
+    setManualAdjustments(input.manualAdjustments ?? []);
+    setPiecePlan(input.piecePlan ?? {assignments:{},extras:[]});
+    setUseSewFormerAdapter(!!input.useSewFormerResearchAdapter);
+    setPreferRemoteVision(!!input.preferRemoteVision);
+    setApprovedByTechnician(report.maturityStatus === 'Production-Approved');
+    setConstructionConfirmed(false);
+    setCompareWidths(input.compareMultipleWidths ?? true);
+    setDevelopmentMode(report.developmentEstimate ? true : (input.developmentMode ?? true));
+    setDevelopmentError('');
+    const size = report.measurementExtraction.baseSize;
+    setActivePatternSizeView(size);
+    setSelectedPieceCode(report.gradedPatternsBySize[size]?.[0]?.code || '');
+    setDxfAuditResult(null);
+    setResultStale(false);
+    setPendingSnapshot(null);
+    setPipelineResult(report);
+    setSavedSnapshot(saved);
+    setActiveTab('report');
+    storageService.setActiveCadStyle(input.styleNumber);
+    setNotice(`Loaded the saved ${report.developmentEstimate ? 'development estimate' : 'consumption report'} for ${input.styleNumber}. No regeneration required. Select Refresh / Edit Inputs to revise it.`);
+  };
+  const handleLoadSaved = async (number = styleNumber, confirmDiscard = false) => {
+    if (confirmDiscard && !savedReportCurrent && !window.confirm('Reload the saved report? Unsaved input changes will be discarded if a saved report exists.')) return;
+    const epoch = ++loadEpoch.current;
+    setSnapshotBusy(true);
+    setSnapshotError('');
+    try {
+      const saved = await loadCadSnapshot(number, cloudBacked);
+      if (epoch !== loadEpoch.current) return;
+      if (saved) {
+        restoreSavedProject(saved);
+      } else {
+        if (savedSnapshot && cadStyleKey(savedSnapshot.inputs.styleNumber) === cadStyleKey(number)) setSavedSnapshot(null);
+        setNotice(`No saved consumption report for ${number}. Enter or review the style inputs, then generate once to save the report.`);
+      }
+    } catch (error) {
+      if (epoch === loadEpoch.current) setSnapshotError(error instanceof Error ? error.message : 'Could not load the saved report.');
+    } finally {
+      if (epoch === loadEpoch.current) setSnapshotBusy(false);
+    }
+  };
+  // Catalogue cards remount the studio per style. Direct refresh restores the last active style number.
+  useEffect(() => {
+    void handleLoadSaved(styleNumber);
+    return () => { loadEpoch.current++; };
+  }, []);
+  const handleRefreshInputs = () => {
+    invalidatePlan();
+    setSnapshotError('');
+    setActiveTab('measurements');
+    setNotice('Edit only the measurements, fabrics, ratios, quantity or other inputs that changed. The last saved report stays intact until successful regeneration and save.');
+  };
+  const persistGeneratedSnapshot = async (snapshot: StyleCadSnapshot) => {
+    setPendingSnapshot(snapshot);
+    setSnapshotError('');
+    const expected = savedForStyle?.savedAt ?? null;
+    try {
+      const saved = await saveCadSnapshot(snapshot, expected, cloudBacked);
+      setSavedSnapshot(saved);
+      setPendingSnapshot(null);
+      storageService.setActiveCadStyle(saved.inputs.styleNumber);
+      if (catalogStyle && isCatalogStyle(saved.inputs.styleNumber)) {
+        saveCatalogChart(catalogStyle.id,saved.inputs.templateId,saved.inputs.measurementExtraction);
+      }
+      if (!saved.report.developmentEstimate) saveStyleConsumptionFromCadResult(saved.report);
+      setNotice(`Saved ${saved.report.developmentEstimate ? 'development estimate (not for bulk production)' : 'consumption report'} for ${saved.inputs.styleNumber}. Reopen this style to view it without recalculation.`);
+      return true;
+    } catch (error) {
+      setSnapshotError(error instanceof Error ? error.message : 'Could not save the generated report.');
+      setNotice('Calculation completed, but the saved report has not been replaced. Retry saving or download a backup.');
+      return false;
+    }
+  };
+  const retrySave = async () => {
+    if (!pendingSnapshot || resultStale) return;
+    setSnapshotBusy(true);
+    try { await persistGeneratedSnapshot(pendingSnapshot); } finally { setSnapshotBusy(false); }
   };
   const setExtraction:typeof writeExtraction=(update)=>{invalidatePlan();writeExtraction(update);};
   const setSizeRatios:typeof writeRatios=(update)=>{invalidatePlan();writeRatios(update);};
@@ -219,7 +327,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const fashionPlan = useMemo(() => getPanelledTrouserPlan(extraction), [extraction]);
   const isDevelopment = !!fashionPlan && developmentMode;
   const pieceTemplate = fashionPlan ? barrelDevelopmentTemplate(activeTemplate) : activeTemplate;
-  const generateLabel = fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
+  const generateLabel = savedReportCurrent ? 'VIEW SAVED CONSUMPTION REPORT' : fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
   const developmentSummary = pipelineResult?.developmentEstimate;
   const fashionPanel = fashionPlan && (
     <div className="rounded-xl border border-teal-300 bg-white p-4 space-y-3 text-xs">
@@ -281,6 +389,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       });
     }
     const nextImgs = [...images, ...loaded];
+    invalidatePlan();
     setImages(nextImgs);
     const vision = await analyzeGarmentDesignImages({
       images: nextImgs,
@@ -464,7 +573,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   // MAIN 12-STEP PIPELINE EXECUTION BUTTON HANDLER
   const handleRunPipeline = async (overrideApproved?: boolean) => {
+    if (snapshotBusy || isRunning) return;
+    if (savedReportCurrent && overrideApproved === undefined) { setActiveTab('report'); return; }
+    if (!validCadStyleKey(cadStyleKey(styleNumber))) { setNotice('Enter a valid style number before generating consumption.'); return; }
     setIsRunning(true);
+    setPendingSnapshot(null);
+    setSnapshotError('');
     setNotice(null);
     setDevelopmentError('');
     try {
@@ -476,7 +590,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         if(isDevelopment)setDevelopmentError('Set a positive marker ratio in Tab 3.');
         return;
       }
-      const result = await executeUniversalCadPipeline({
+      const input: RunUniversalPipelineInput = {
         buyerName,
         styleNumber,
         productDescription,
@@ -494,37 +608,36 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         preferRemoteVision,
         approvedByTechnician: overrideApproved ?? approvedByTechnician,
         compareMultipleWidths: !isDevelopment && compareWidths,
-      });
+      };
+      const result = await executeUniversalCadPipeline(input);
 
+      setResultStale(false);
       setPipelineResult(result);
+      if(result.blockedReason) {
+        setNotice(result.blockedReason);
+        setActiveTab('measurements');
+        return;
+      }
+      if (!completeCadReport(result)) {
+        setNotice('Incomplete or invalid consumption report. Review markers and inputs. The previous saved report was not changed.');
+        setActiveTab('markers');
+        return;
+      }
       if(result.developmentEstimate){
         setDxfAuditResult(null);
         setActivePatternSizeView(result.measurementExtraction.baseSize);
         setSelectedPieceCode(result.gradedPatternsBySize[result.measurementExtraction.baseSize]?.[0]?.code||'');
         setActiveTab('markers');
-        setNotice('Development estimate generated: '+result.totals.grossYardsPerPc+' yd/pc, USD '+result.totals.totalFabricCostPerPcUSD+'/pc fabric cost. Open Tab 6 for assumptions and estimated FOB costing. Not saved to production.');
+        await persistGeneratedSnapshot(makeCadSnapshot(input, result));
         return;
       }
-      if(result.markersByFabric.some(m=>m.unplacedPieces.length || !m.overlapVerifiedZero || !m.quantityVerifiedExact)){
-        setNotice('Incomplete marker. Check fabric width or assignments. This run was not saved to costing.');
-        setActiveTab('markers');
-        return;
-      }
-      if (result.blockedReason) {
-        setNotice(result.blockedReason);
-        setActiveTab('measurements');
-      } else {
-        const basePieces = result.gradedPatternsBySize[result.measurementExtraction.baseSize] || [];
-        if (basePieces.length > 0 && !selectedPieceCode) {
-          setSelectedPieceCode(basePieces[0].code);
-        }
-        const dxf = exportPatternsToAamaDxf(basePieces);
-        setDxfAuditResult(validateAamaDxfSyntax(dxf));
-        saveStyleConsumptionFromCadResult(result);
-        setNotice(
-          `Pipeline completed (${result.maturityStatus}): ${Object.keys(result.gradedPatternsBySize).length} graded sizes, ${result.markersByFabric.length} fabric marker(s), Gross ${result.totals.grossKgPerPc} kg/pc (${result.totals.grossKgPerDzn} kg/dzn) — Auto-saved for Consumption & Costing under Style ${result.styleMeta.styleNumber}.`
-        );
-      }
+      const basePieces = result.gradedPatternsBySize[result.measurementExtraction.baseSize] || [];
+      setActivePatternSizeView(result.measurementExtraction.baseSize);
+      if (basePieces.length > 0) setSelectedPieceCode(basePieces[0].code);
+      const dxf = exportPatternsToAamaDxf(basePieces);
+      setDxfAuditResult(validateAamaDxfSyntax(dxf));
+      setActiveTab('report');
+      await persistGeneratedSnapshot(makeCadSnapshot(input, result));
     } catch(error) {
       const message=error instanceof Error ? error.message : 'CAD generation failed.';
       setNotice(message);
@@ -535,6 +648,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   };
 
   const handleUpdateManualAdj = (pieceCode: string, patch: Partial<PatternManualAdjustment>) => {
+    setResultStale(true);
+    setPendingSnapshot(null);
+    setNotice('Pattern adjustments changed. The visible geometry is the previous preview; regenerate before accessing markers, consumption or costing.');
     setManualAdjustments((prev) => {
       const existing = prev.find((p) => p.pieceCode === pieceCode);
       if (existing) {
@@ -579,8 +695,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           setNotice(`Rechecked ${repaired.chart.rows.length} measurements. Updated ${repaired.changed} mappings. Review before regenerating CAD.`);
           return;
         }
-        setPipelineResult({...parsed,measurementExtraction:repaired.chart});
-        setNotice(`Restored JSON project backup for ${parsed.styleMeta.styleNumber}.`);
+        setPipelineResult(null);
+        setActiveTab('measurements');
+        setNotice(`Imported inputs from JSON backup for ${parsed.styleMeta.styleNumber}. Regenerate to validate and save a new consumption report.`);
       }
     } catch {
       setNotice('Invalid JSON project backup file.');
@@ -589,7 +706,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   };
 
   const handleSyncToCosting = () => {
-    if (!pipelineResult) return;
+    if (!pipelineResult || resultStale) return;
+    if (!savedReportCurrent || !completeCadReport(pipelineResult)) {setNotice('Save the completed report for this style before syncing to FOB costing.');return;}
     if(pipelineResult.developmentEstimate){
       try{ sessionStorage.setItem(DEVELOPMENT_FOB_KEY,JSON.stringify(developmentFobHandoff(pipelineResult))); onNavigate?.('fob-costing'); }
       catch(e){setNotice(e instanceof Error?e.message:'Could not open development costing.');}
@@ -619,7 +737,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     basePieces.find((p) => p.code === selectedPieceCode) || basePieces[0];
 
   return (
-    <div className="space-y-5">
+    <fieldset disabled={snapshotBusy || isRunning} className="space-y-5 min-w-0">
       {/* TOP CONTROL BANNER */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -671,6 +789,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               )}
               <span>{generateLabel}</span>
             </button>
+            {savedForStyle && <button type="button" onClick={handleRefreshInputs} className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900"><RefreshCw className="h-4 w-4"/>Refresh / Edit Inputs</button>}
+            <button type="button" onClick={()=>void handleLoadSaved(styleNumber,true)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"><Download className="h-4 w-4"/>Load Saved Report</button>
+            {pendingSnapshot && !resultStale && <button type="button" onClick={()=>void retrySave()} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white">Retry Save Report</button>}
 
             <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
               <Upload className="h-3.5 w-3.5 text-slate-600" />
@@ -738,7 +859,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             <input
               type="text"
               value={buyerName}
-              onChange={(e) => setBuyerName(e.target.value)}
+              onChange={(e) => {invalidatePlan();setBuyerName(e.target.value);}}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900"
             />
           </div>
@@ -754,7 +875,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             <input
               type="text"
               value={styleNumber}
-              onChange={(e) => setStyleNumber(e.target.value)}
+              onChange={(e) => {invalidatePlan();setSnapshotError('');setStyleNumber(e.target.value);}}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold text-slate-900"
             />
           </div>
@@ -770,6 +891,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             />
           </div>
         </div>
+
+        <div role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex flex-wrap gap-x-4 gap-y-1 justify-between">
+          <span className="font-bold text-slate-800">{snapshotBusy ? 'Loading / saving style report…' : savedReportCurrent ? 'Saved report · '+(cloudBacked?'Cloud':'Local') : pendingSnapshot ? 'Report generated · save pending' : savedForStyle ? 'Editing inputs · previous report retained' : 'No saved report loaded'}</span>
+          {savedForStyle && <span className="text-slate-600">Style {savedForStyle.inputs.styleNumber} · Last saved {new Date(savedForStyle.savedAt).toLocaleString()} {savedForStyle.report.developmentEstimate?' · Development estimate':''}</span>}
+        </div>
+        {snapshotError && <div role="alert" className="rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{snapshotError}</div>}
 
         {/* NOTICE / BLOCKED REASON */}
         {notice && (
@@ -950,7 +1077,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 <input
                   type="checkbox"
                   checked={useSewFormerAdapter}
-                  onChange={(e) => setUseSewFormerAdapter(e.target.checked)}
+                  onChange={(e) => {invalidatePlan();setUseSewFormerAdapter(e.target.checked);}}
                   className="mt-0.5 rounded text-teal-600"
                 />
                 <span>
@@ -965,7 +1092,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 <input
                   type="checkbox"
                   checked={preferRemoteVision}
-                  onChange={(e) => setPreferRemoteVision(e.target.checked)}
+                  onChange={(e) => {invalidatePlan();setPreferRemoteVision(e.target.checked);}}
                   className="mt-0.5 rounded text-teal-600"
                 />
                 <span>
@@ -993,7 +1120,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                       <span className="text-[10px] font-bold text-slate-800 block mt-1 truncate">{img.angle}</span>
                       <button
                         type="button"
-                        onClick={() => setImages((prev) => prev.filter((x) => x.id !== img.id))}
+                        onClick={() => {invalidatePlan();setImages((prev) => prev.filter((x) => x.id !== img.id));}}
                         className="absolute top-1 right-1 rounded bg-white/90 p-0.5 text-rose-600 hover:bg-rose-50"
                       >
                         <Trash2 className="h-3 w-3" />
@@ -1410,7 +1537,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 <input
                   type="checkbox"
                   checked={compareWidths}
-                  onChange={(e) => setCompareWidths(e.target.checked)}
+                  onChange={(e) => {invalidatePlan();setCompareWidths(e.target.checked);}}
                 />
                 <span>Compare Multiple Roll Widths (45"–68") for Lowest Cost</span>
               </label>}
@@ -1938,7 +2065,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     <span className="font-bold text-slate-900 uppercase">CAD Validation &amp; Sign-Off</span>
                     <button
                       type="button"
-                      disabled={!pipelineResult.validationReport.canApproveForProduction || useSewFormerAdapter}
+                      disabled={resultStale || !pipelineResult.validationReport.canApproveForProduction || useSewFormerAdapter}
                       onClick={() => {
                         const next = !approvedByTechnician;
                         setApprovedByTechnician(next);
@@ -2477,6 +2604,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   <button
                     type="button"
                     onClick={handleSyncToCosting}
+                    disabled={!savedReportCurrent || !completeCadReport(pipelineResult)}
+                    title={!savedReportCurrent?'Save the report before syncing to costing':undefined}
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -2607,7 +2736,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
           </div>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 };
 

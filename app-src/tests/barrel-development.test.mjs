@@ -5,6 +5,7 @@ import { barrelDevelopmentTemplate, generateBarrelDevelopment } from '../src/ser
 import { executeUniversalCadPipeline } from '../src/services/cad/universalPipelineService.ts';
 import { developmentFobHandoff } from '../src/services/cad/developmentFobBridge.ts';
 import { exportPatternsToAamaDxf } from '../src/services/cad/cadExportService.ts';
+import { makeCadSnapshot, isStyleCadSnapshot } from '../src/services/cad/styleCadSnapshot.ts';
 
 const tpl=findTemplateById('trouser_chino');
 const chart={sourceFileName:'synthetic.csv',sourceFormat:'CSV',sheetsOrPagesProcessed:['Sheet'],detectedUnit:'cm',measurementBasis:'Finished Garment',sizeColumns:['S','M'],baseSize:'M',sizeDomain:tpl.sizeDomain,department:tpl.department,missingCriticalParams:[],extractionWarnings:[],rows:[
@@ -42,6 +43,10 @@ test('development marker transfers verified consumption only; production route s
  assert.equal(r.maturityStatus,'Estimated');assert.ok(r.developmentEstimate);assert.equal(r.validationReport.canApproveForProduction,false);
  assert.ok(r.totals.grossYardsPerPc>0);
  assert.ok(r.markersByFabric.every(m=>m.overlapVerifiedZero && m.quantityVerifiedExact && !m.unplacedPieces.length));
+ const saved=JSON.parse(JSON.stringify(makeCadSnapshot(args,r)));
+ assert.ok(isStyleCadSnapshot(saved,'BARREL-TEST'));assert.deepEqual(saved.inputs.measurementExtraction,chart);
+ assert.equal(saved.report.totals.grossYardsPerPc,r.totals.grossYardsPerPc);
+ assert.equal(saved.report.validationReport.canApproveForProduction,false);
  const bridge=developmentFobHandoff(r);assert.equal(bridge.fabricCostPerPcUSD,r.totals.totalFabricCostPerPcUSD);
  assert.equal(bridge.grossYardsPerPc,r.totals.grossYardsPerPc);
  const blocked=await executeUniversalCadPipeline({...args,developmentMode:false});

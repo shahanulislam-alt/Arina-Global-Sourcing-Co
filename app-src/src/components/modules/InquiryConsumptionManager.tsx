@@ -23,6 +23,7 @@ import {
   StyleConsumptionRecord,
 } from '../../services/styleConsumptionRegistry';
 import { storageService } from '../../services/storageService';
+import { STANDARD_WASTAGE_PCT } from '../../services/wastagePolicy';
 
 const KNIT_TEMPLATE_OPTIONS = UNIVERSAL_GARMENT_TEMPLATES.filter((t) =>
   ['Circular Knit', 'Activewear', 'Sportswear', 'Swimwear', 'Underwear', 'Lingerie', 'Sleepwear', 'Kidswear', 'Babywear'].includes(
@@ -81,7 +82,7 @@ function templateToDefaultFormState(
           (primary.processWastagePct.cuttingRoomEndRemnantPct || 0)
         ).toFixed(2)
       )
-    : 5.5;
+    : STANDARD_WASTAGE_PCT[dept === 'knit' ? 'Circular Knit' : 'Woven'];
 
   return {
     styleNumber: dept === 'knit' ? 'AGS-CAD-2026-TS01' : 'AR-WV-5011',
@@ -140,8 +141,8 @@ export const InquiryConsumptionManager: React.FC<{
     sleevesPairGrams: 170,
     neckRibGrams: 28,
     cuffAndBottomRibGrams: 42,
-    knittingWastagePct: 4.5,
-    linkingAndWindingLossPct: 3.5,
+    knittingWastagePct: STANDARD_WASTAGE_PCT.Knitwear * 0.6,
+    linkingAndWindingLossPct: STANDARD_WASTAGE_PCT.Knitwear * 0.4,
   });
 
   const sweaterNetGramsPc =
@@ -544,7 +545,7 @@ export const InquiryConsumptionManager: React.FC<{
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Process Wastage %
+                  Fabric Wastage % <span className="font-normal text-slate-500">(standard {STANDARD_WASTAGE_PCT[isKnit ? 'Circular Knit' : 'Woven']}%)</span>
                 </label>
                 <input
                   type="number"
@@ -1012,10 +1013,10 @@ export const InquiryConsumptionManager: React.FC<{
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Knitting & Linking Waste %</label>
+                <label className="block font-semibold text-slate-700 mb-1">Knitwear Wastage % <span className="font-normal text-slate-500">(standard {STANDARD_WASTAGE_PCT.Knitwear}%)</span></label>
                 <input
                   type="number"
-                  value={sweaterData.knittingWastagePct + sweaterData.linkingAndWindingLossPct}
+                  value={Number((sweaterData.knittingWastagePct + sweaterData.linkingAndWindingLossPct).toFixed(2))}
                   onChange={(e) => {
                     const total = parseFloat(e.target.value) || 0;
                     setSweaterData({

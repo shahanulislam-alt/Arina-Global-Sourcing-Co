@@ -1,3 +1,4 @@
+import { STANDARD_WASTAGE_PCT } from '../../services/wastagePolicy';
 import React, { useState } from 'react';
 import {
   Layers,
@@ -36,8 +37,8 @@ export const SweaterConsumptionEngine: React.FC = () => {
   const [walesPerCm, setWalesPerCm] = useState<number>(7.2);
   const [coursesPerCm, setCoursesPerCm] = useState<number>(9.8);
   const [yarnPricePerKg, setYarnPricePerKg] = useState<number>(7.2);
-  const [knittingWastage, setKnittingWastage] = useState<number>(3.5);
-  const [linkingWastage, setLinkingWastage] = useState<number>(1.5);
+  const [knittingWastage, setKnittingWastage] = useState<number>(Number((STANDARD_WASTAGE_PCT.Knitwear * 0.6).toFixed(2)));
+  const [linkingWastage, setLinkingWastage] = useState<number>(Number((STANDARD_WASTAGE_PCT.Knitwear * 0.4).toFixed(2)));
 
   // Panels
   const [panels, setPanels] = useState<SweaterPanelCalculation[]>([
@@ -70,7 +71,7 @@ export const SweaterConsumptionEngine: React.FC = () => {
 
   // Recalculate totals
   const netGarmentWeightGrams = panels.reduce((sum, p) => sum + p.estimatedWeightGrams, 0);
-  const totalWastagePct = knittingWastage + linkingWastage;
+  const totalWastagePct = Number((knittingWastage + linkingWastage).toFixed(2));
   const totalGrossYarnWeightGrams = netGarmentWeightGrams * (1 + totalWastagePct / 100);
   const grossWeightKgPerDozen = (totalGrossYarnWeightGrams * 12) / 1000;
   const totalYarnCostPerDozenUSD = grossWeightKgPerDozen * yarnPricePerKg;

@@ -1,3 +1,4 @@
+import { STANDARD_WASTAGE_PCT, wastageCategoryForTemplate, withFabricWastage } from '../wastagePolicy';
 import {gradedLibrary} from './gradedLibrary';
 import {
   CanonicalGeometryParam,
@@ -1061,6 +1062,12 @@ export const UNIVERSAL_GARMENT_TEMPLATES: UniversalGarmentTemplate[] = [
 ];
 
 UNIVERSAL_GARMENT_TEMPLATES.push(...gradedLibrary(UNIVERSAL_GARMENT_TEMPLATES));
+
+// Every template starts at the company standard wastage for its product category.
+for (const template of UNIVERSAL_GARMENT_TEMPLATES) {
+  const pct = STANDARD_WASTAGE_PCT[wastageCategoryForTemplate(template)];
+  template.defaultFabrics = template.defaultFabrics.map((fabric) => withFabricWastage(fabric, pct));
+}
 
 export function findTemplateById(id: string): UniversalGarmentTemplate {
   return UNIVERSAL_GARMENT_TEMPLATES.find((t) => t.id === id) || UNIVERSAL_GARMENT_TEMPLATES[0];

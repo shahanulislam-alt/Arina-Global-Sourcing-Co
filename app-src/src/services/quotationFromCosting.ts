@@ -10,7 +10,7 @@ export function buyerAmounts(fob: number, quantity: number) {
 export function quotationFromCosting(input: {
   styleNumber: string; buyerName: string; description: string; fabric: string;
   quantity: number; fob: number; consumption: number; unit: 'kg' | 'yards';
-  buyers: Buyer[]; companyName: string; companyAddress: string;
+  buyers: Buyer[]; companyName: string; companyAddress: string; isEstimate?: boolean;
 }, now = new Date()): BuyerQuotation {
   const { quantity, consumption, unit } = input;
   const styleNumber = input.styleNumber.trim(), buyerName = input.buyerName.trim();
@@ -37,6 +37,7 @@ export function quotationFromCosting(input: {
       fabric: [input.fabric.trim(), consumption + ' ' + unit + '/pc gross'].filter(Boolean).join(' · '),
       quantity, fobUnitPrice, totalUSD}],
     totalAmountUSD: totalUSD, status:'Pending',
-    specialNotes:'Order value is based on the quoted USD price per piece. Minimum quantity and delivery schedule subject to confirmation.'
+    ...(input.isEstimate ? { isEstimate: true } : {}),
+    specialNotes:(input.isEstimate ? 'INDICATIVE PRICE. Fabric consumption is estimated and will be confirmed after sample approval and final CAD marker; the price may be revised. ' : '')+'Order value is based on the quoted USD price per piece. Minimum quantity and delivery schedule subject to confirmation.'
   };
 }

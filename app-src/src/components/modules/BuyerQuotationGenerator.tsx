@@ -39,7 +39,7 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight">Formal Buyer Price Quotation Sheet</h2>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">{quotation.isEstimate ? 'Indicative Buyer Price Quotation' : 'Formal Buyer Price Quotation Sheet'}</h2>
             <DemoBadge label="COMMERCIAL PROPOSAL" />
           </div>
           <p className="text-xs text-slate-500">
@@ -83,7 +83,7 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
 
           <div className="text-right space-y-1">
             <span className="rounded bg-teal-50 px-2 py-0.5 text-xs font-bold text-teal-800 uppercase border border-teal-200 font-mono">
-              PRO-FORMA QUOTATION
+              {quotation.isEstimate ? 'INDICATIVE QUOTATION' : 'PRO-FORMA QUOTATION'}
             </span>
             <div className="font-mono text-xs text-slate-800 font-bold mt-2">
               Ref: {quotation.quotationNumber}

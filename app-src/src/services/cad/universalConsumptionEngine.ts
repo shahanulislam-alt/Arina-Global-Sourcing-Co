@@ -8,6 +8,7 @@ import {
 } from './universalCadTypes';
 import { nestMarkerForFabricGroupMm } from './polygonMarkerEngine';
 import { UniversalGarmentTemplate } from './productTaxonomy';
+import { totalFabricWastagePct } from '../wastagePolicy';
 
 /**
  * Section 10: Exact Fabric Consumption Calculation from Validated Marker Geometry.
@@ -216,8 +217,9 @@ export function calculateSweaterYarnConsumption(params: {
     gauge = '12GG',
     walesPerCm = 7.2,
     coursesPerCm = 9.8,
-    knittingWastagePct = 3.5,
-    linkingWastagePct = 1.5,
+    // The fabric's total wastage, split between knitting and linking/winding.
+    knittingWastagePct = Number((totalFabricWastagePct(params.fabric) * 0.6).toFixed(2)),
+    linkingWastagePct = Number((totalFabricWastagePct(params.fabric) - knittingWastagePct).toFixed(2)),
   } = params;
 
   const gaugeNum = parseInt(gauge, 10) || 12;

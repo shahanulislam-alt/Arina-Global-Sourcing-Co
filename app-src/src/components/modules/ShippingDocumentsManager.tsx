@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { ShippingDocumentItem } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
+import { storageService } from '../../services/storageService';
+import { loadRows } from '../../services/sampleRecords';
+import { OrderPicker } from '../common/OrderPicker';
 
 const INITIAL_SHIPPING_DOCS: ShippingDocumentItem[] = [
   {
@@ -100,17 +103,7 @@ const INITIAL_SHIPPING_DOCS: ShippingDocumentItem[] = [
 ];
 
 export const ShippingDocumentsManager: React.FC = () => {
-  const [docs, setDocs] = useState<ShippingDocumentItem[]>(() => {
-    const saved = localStorage.getItem('arina_shipping_documents');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return INITIAL_SHIPPING_DOCS;
-  });
+  const [docs, setDocs] = useState<ShippingDocumentItem[]>(() => loadRows('arina_shipping_documents', INITIAL_SHIPPING_DOCS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -118,30 +111,7 @@ export const ShippingDocumentsManager: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState<Partial<ShippingDocumentItem>>({
-    invoiceNumber: '',
-    poNumber: 'PO-89201',
-    buyerName: 'Next Sourcing UK',
-    buyerCountry: 'United Kingdom',
-    destinationPort: 'Port of Felixstowe, UK',
-    exportStyleNumber: 'NX-9921',
-    shipmentQuantityPcs: 10000,
-    cartonCount: 200,
-    grossWeightKg: 2400,
-    netWeightKg: 2200,
-    cbmTotal: 18.5,
-    fobTotalAmountUSD: 35000,
-    forwarderName: 'Kuehne + Nagel',
-    blNumber: '',
-    fcrNumber: '',
-    shippingBillNumber: '',
-    expNumber: '',
-    countryOfOriginFormA: '',
-    vesselFlightName: 'Feeder Vessel to Singapore',
-    etdDhaka: new Date().toISOString().split('T')[0],
-    etaDestination: '',
-    status: 'Drafting',
-  });
+  const [formData, setFormData] = useState<Partial<ShippingDocumentItem>>({ status: 'Drafting' });
 
   const saveToStorage = (items: ShippingDocumentItem[]) => {
     setDocs(items);
@@ -154,29 +124,28 @@ export const ShippingDocumentsManager: React.FC = () => {
   };
 
   const handleOpenNewModal = () => {
-    const rand = Math.floor(1000 + Math.random() * 9000);
     setFormData({
-      invoiceNumber: `EXP/AGS/2026/${rand}`,
-      poNumber: 'PO-89201',
-      buyerName: 'Next Sourcing UK',
-      buyerCountry: 'United Kingdom',
-      destinationPort: 'Port of Felixstowe, UK',
-      exportStyleNumber: 'NX-9921',
-      shipmentQuantityPcs: 12000,
-      cartonCount: 250,
-      grossWeightKg: 2850,
-      netWeightKg: 2640,
-      cbmTotal: 22.5,
-      fobTotalAmountUSD: 42000,
-      forwarderName: 'Kuehne + Nagel Bangladesh',
-      blNumber: `MAEU${rand}992`,
-      fcrNumber: `FCR-KN-${rand}`,
-      shippingBillNumber: `SB-CTG-2026-${rand}`,
-      expNumber: `EXP-BD-2026-${rand}`,
-      countryOfOriginFormA: `CO-EPB-2026-${rand}`,
-      vesselFlightName: 'MSC ANNA V.024W',
-      etdDhaka: new Date().toISOString().split('T')[0],
-      etaDestination: '2026-12-25',
+      invoiceNumber: '',
+      poNumber: '',
+      buyerName: '',
+      buyerCountry: '',
+      destinationPort: '',
+      exportStyleNumber: '',
+      shipmentQuantityPcs: 0,
+      cartonCount: 0,
+      grossWeightKg: 0,
+      netWeightKg: 0,
+      cbmTotal: 0,
+      fobTotalAmountUSD: 0,
+      forwarderName: '',
+      blNumber: '',
+      fcrNumber: '',
+      shippingBillNumber: '',
+      expNumber: '',
+      countryOfOriginFormA: '',
+      vesselFlightName: '',
+      etdDhaka: '',
+      etaDestination: '',
       status: 'Drafting',
     });
     setIsModalOpen(true);
@@ -186,26 +155,26 @@ export const ShippingDocumentsManager: React.FC = () => {
     e.preventDefault();
     const newItem: ShippingDocumentItem = {
       id: `shp-${Date.now()}`,
-      invoiceNumber: formData.invoiceNumber || `EXP/AGS/2026/${Date.now().toString().slice(-4)}`,
-      poNumber: formData.poNumber || 'PO-00000',
-      buyerName: formData.buyerName || 'Buyer',
-      buyerCountry: formData.buyerCountry || 'Country',
-      destinationPort: formData.destinationPort || 'Port',
-      exportStyleNumber: formData.exportStyleNumber || 'Style',
-      shipmentQuantityPcs: Number(formData.shipmentQuantityPcs) || 1000,
-      cartonCount: Number(formData.cartonCount) || 50,
-      grossWeightKg: Number(formData.grossWeightKg) || 1000,
-      netWeightKg: Number(formData.netWeightKg) || 900,
-      cbmTotal: Number(formData.cbmTotal) || 10,
-      fobTotalAmountUSD: Number(formData.fobTotalAmountUSD) || 10000,
-      forwarderName: formData.forwarderName || 'Forwarder',
-      blNumber: formData.blNumber || 'BL-PENDING',
-      fcrNumber: formData.fcrNumber || 'FCR-PENDING',
-      shippingBillNumber: formData.shippingBillNumber || 'SB-PENDING',
-      expNumber: formData.expNumber || 'EXP-PENDING',
-      countryOfOriginFormA: formData.countryOfOriginFormA || 'CO-PENDING',
-      vesselFlightName: formData.vesselFlightName || 'Vessel',
-      etdDhaka: formData.etdDhaka || new Date().toISOString().split('T')[0],
+      invoiceNumber: formData.invoiceNumber || '',
+      poNumber: formData.poNumber || '',
+      buyerName: formData.buyerName || '',
+      buyerCountry: formData.buyerCountry || '',
+      destinationPort: formData.destinationPort || '',
+      exportStyleNumber: formData.exportStyleNumber || '',
+      shipmentQuantityPcs: Number(formData.shipmentQuantityPcs) || 0,
+      cartonCount: Number(formData.cartonCount) || 0,
+      grossWeightKg: Number(formData.grossWeightKg) || 0,
+      netWeightKg: Number(formData.netWeightKg) || 0,
+      cbmTotal: Number(formData.cbmTotal) || 0,
+      fobTotalAmountUSD: Number(formData.fobTotalAmountUSD) || 0,
+      forwarderName: formData.forwarderName || '',
+      blNumber: formData.blNumber || '',
+      fcrNumber: formData.fcrNumber || '',
+      shippingBillNumber: formData.shippingBillNumber || '',
+      expNumber: formData.expNumber || '',
+      countryOfOriginFormA: formData.countryOfOriginFormA || '',
+      vesselFlightName: formData.vesselFlightName || '',
+      etdDhaka: formData.etdDhaka || '',
       etaDestination: formData.etaDestination || '',
       status: (formData.status as any) || 'Drafting',
     };
@@ -457,6 +426,7 @@ export const ShippingDocumentsManager: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {filteredDocs.length === 0 && <tr><td colSpan={12} className="p-8 text-center text-slate-500">No shipping documents to show.</td></tr>}
               {filteredDocs.map((doc) => (
                 <tr key={doc.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-3 px-4">
@@ -663,6 +633,7 @@ export const ShippingDocumentsManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveForm} className="space-y-3 text-xs">
+              <OrderPicker label="Fill from an order" onPick={(o) => setFormData((prev) => ({ ...prev, poNumber: o.orderNumber, buyerName: o.buyerName, exportStyleNumber: o.styleNumber, shipmentQuantityPcs: o.totalOrderQuantity, fobTotalAmountUSD: o.currency === 'USD' ? Number((o.totalOrderQuantity * o.unitFOBPrice).toFixed(2)) : 0, etdDhaka: o.shipmentDate || '', buyerCountry: storageService.getBuyers().find((b) => b.id === o.buyerId || b.name === o.buyerName)?.country ?? '' }))} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Invoice Number</label>

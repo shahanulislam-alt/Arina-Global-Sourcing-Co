@@ -18,8 +18,12 @@ import {
   FileText,
   Clock,
 } from 'lucide-react';
-import { BulkFabricBookingItem } from '../../types';
+import { BulkFabricBookingItem, PurchaseOrder } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
+import { bookingsFromOrder, bookingTotal } from '../../services/fabricBooking';
+import { findStyleConsumption } from '../../services/costSheetDetails';
+import { loadRows } from '../../services/sampleRecords';
+import { OrderPicker } from '../common/OrderPicker';
 
 const INITIAL_BOOKINGS: BulkFabricBookingItem[] = [
   {
@@ -96,18 +100,8 @@ const INITIAL_BOOKINGS: BulkFabricBookingItem[] = [
   },
 ];
 
-export const BulkFabricRequirement: React.FC = () => {
-  const [bookings, setBookings] = useState<BulkFabricBookingItem[]>(() => {
-    const saved = localStorage.getItem('arina_bulk_fabric_bookings');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return INITIAL_BOOKINGS;
-  });
+export const BulkFabricRequirement: React.FC<{ cloudBacked?: boolean }> = ({ cloudBacked = true }) => {
+  const [bookings, setBookings] = useState<BulkFabricBookingItem[]>(() => loadRows('arina_bulk_fabric_bookings', INITIAL_BOOKINGS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -142,29 +136,44 @@ export const BulkFabricRequirement: React.FC = () => {
     setTimeout(() => setNotification(null), 3500);
   };
 
-  const calculateTotal = (qty: number, netCons: number, wastePct: number, shrinkPct: number, endBitsPct: number) => {
-    const totalWasteFactor = 1 + (wastePct + shrinkPct + endBitsPct) / 100;
-    return Math.round(qty * netCons * totalWasteFactor);
-  };
+  const calculateTotal = bookingTotal;
 
   const handleOpenNewModal = () => {
     setEditingBooking(null);
     setFormData({
-      poNumber: `PO-${Math.floor(10000 + Math.random() * 90000)}`,
-      buyerName: 'Next Sourcing UK',
-      styleNumber: 'NX-7788',
-      orderQuantityPcs: 10000,
-      netConsumptionKgOrMtr: 0.19,
+      poNumber: '',
+      buyerName: '',
+      styleNumber: '',
+      orderQuantityPcs: 0,
+      netConsumptionKgOrMtr: 0,
       unit: 'KG',
-      cuttingWastagePct: 4.5,
-      dyeingShrinkagePct: 3.5,
-      endBitAllowancePct: 2.0,
+      cuttingWastagePct: 0,
+      dyeingShrinkagePct: 0,
+      endBitAllowancePct: 0,
       allocatedInventory: 0,
-      fabricDescription: '100% Combed Cotton Single Jersey 180 GSM',
-      nominatedMill: 'Square Textiles & Fabrics Ltd.',
+      fabricDescription: '',
+      nominatedMill: '',
       bookingStatus: 'Draft',
     });
     setIsModalOpen(true);
+  };
+
+  const [isBooking, setIsBooking] = useState(false);
+  const handleBookFromOrder = async (order: PurchaseOrder) => {
+    setIsBooking(true);
+    try {
+      const found = await findStyleConsumption(order.styleNumber, cloudBacked);
+      if (!found) { showNotification(`No consumption is saved for ${order.styleNumber}. Calculate it in CAD Studio or the Consumption page first.`); return; }
+      if (found.outdated) { showNotification(`The consumption for ${order.styleNumber} is from an old calculation. Recalculate it first.`); return; }
+      const created = bookingsFromOrder(order, found.record, bookings);
+      if (!created.length) { showNotification(`Fabric for ${order.orderNumber} is already booked.`); return; }
+      saveToStorage([...created, ...bookings]);
+      showNotification(`Created ${created.length} draft booking${created.length > 1 ? 's' : ''} for ${order.orderNumber}. Check the mill and stock, then submit.`);
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : 'Could not create the booking.');
+    } finally {
+      setIsBooking(false);
+    }
   };
 
   const handleOpenEditModal = (item: BulkFabricBookingItem) => {
@@ -222,7 +231,7 @@ export const BulkFabricRequirement: React.FC = () => {
         allocatedInventory: alloc,
         netBookingRequired: netBooking,
         fabricDescription: formData.fabricDescription || 'Fabric description',
-        nominatedMill: formData.nominatedMill || 'Nominated Mill',
+        nominatedMill: formData.nominatedMill || '',
         bookingStatus: (formData.bookingStatus as any) || 'Draft',
       };
       saveToStorage([newItem, ...bookings]);
@@ -298,9 +307,9 @@ export const BulkFabricRequirement: React.FC = () => {
     .filter((b) => b.unit === 'KG')
     .reduce((sum, b) => sum + b.netBookingRequired, 0);
 
-  const totalBookingMtr = filteredBookings
-    .filter((b) => b.unit === 'MTR')
-    .reduce((sum, b) => sum + b.netBookingRequired, 0);
+  const totalBookingYds = Math.round(filteredBookings
+    .filter((b) => b.unit !== 'KG')
+    .reduce((sum, b) => sum + (b.unit === 'MTR' ? b.netBookingRequired / 0.9144 : b.netBookingRequired), 0));
 
   return (
     <div className="space-y-6">
@@ -359,6 +368,8 @@ export const BulkFabricRequirement: React.FC = () => {
         )}
       </div>
 
+      <OrderPicker label={isBooking ? 'Creating fabric bookings…' : 'Book fabric from an order (uses the saved consumption, one booking per fabric)'} disabled={isBooking} onPick={(order) => void handleBookFromOrder(order)} />
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -380,9 +391,9 @@ export const BulkFabricRequirement: React.FC = () => {
           </span>
           <div className="flex items-baseline gap-1 mt-1">
             <span className="text-2xl font-black text-slate-900">
-              {totalBookingMtr.toLocaleString()}
+              {totalBookingYds.toLocaleString()}
             </span>
-            <span className="text-xs font-bold text-sky-600">METERS</span>
+            <span className="text-xs font-bold text-sky-600">YARDS</span>
           </div>
           <p className="text-[10px] text-slate-400 mt-0.5">Across active woven orders</p>
         </div>
@@ -467,6 +478,7 @@ export const BulkFabricRequirement: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {filteredBookings.length === 0 && <tr><td colSpan={12} className="p-8 text-center text-slate-500">No fabric bookings yet. Choose an order above, or add one with New Fabric Booking.</td></tr>}
               {filteredBookings.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-3 px-4">
@@ -620,6 +632,7 @@ export const BulkFabricRequirement: React.FC = () => {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 font-bold focus:border-teal-500 focus:outline-none"
                   >
                     <option value="KG">KG (Knitwear)</option>
+                    <option value="YDS">YDS (Woven)</option>
                     <option value="MTR">MTR (Woven)</option>
                   </select>
                 </div>

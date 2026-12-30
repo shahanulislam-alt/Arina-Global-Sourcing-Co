@@ -262,6 +262,11 @@ class StorageService {
     return this.get<CompanyProfile>(STORAGE_KEYS.COMPANY, DEMO_COMPANY);
   }
 
+  /** False while the built-in example address and registration numbers are still in use. */
+  public hasOwnCompanyProfile(): boolean {
+    return !!localStorage.getItem(STORAGE_KEYS.COMPANY);
+  }
+
   public saveCompanyProfile(profile: CompanyProfile): void {
     this.set(STORAGE_KEYS.COMPANY, profile);
   }

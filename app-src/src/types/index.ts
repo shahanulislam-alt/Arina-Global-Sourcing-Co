@@ -304,6 +304,8 @@ export interface FobCostingSheet {
   factoryMarginPct: number;
   fobUpliftPct?: number;
   fabricWastagePct?: number;
+  sizeRatio?: Record<string, number>;
+  isEstimate?: boolean;
   calculatedFOBPerPc: number;
   calculatedFOBPerDoz: number;
   status: 'Draft' | 'Sent to Buyer' | 'Approved' | 'Revision Requested';
@@ -1021,7 +1023,7 @@ export interface BulkFabricBookingItem {
   styleNumber: string;
   orderQuantityPcs: number;
   netConsumptionKgOrMtr: number;
-  unit: 'KG' | 'MTR';
+  unit: 'KG' | 'MTR' | 'YDS';
   cuttingWastagePct: number;
   dyeingShrinkagePct: number;
   endBitAllowancePct: number;

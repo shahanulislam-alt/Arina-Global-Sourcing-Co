@@ -26,6 +26,10 @@ import {
 } from 'lucide-react';
 import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
+import { CostSheetPanel, ratioOrEmpty, type CostSheetFields } from './CostSheetPanel';
+import { buildCostSheet, costSheetPdf, costSheetWarnings } from '../../services/fobCostSheet';
+import { loadCostSheetDetails, pictureForPdf, type CostSheetDetails } from '../../services/costSheetDetails';
+import { formatSizeRatio } from '../../services/sizeRatio';
 import { DemoBadge } from '../common/DemoBadge';
 import { WastageInput } from '../common/WastageInput';
 import { adjustForWastage } from '../../services/wastagePolicy';
@@ -33,37 +37,37 @@ import {
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
   listStyleConsumptionRecords,
+  normalizeStyleKey,
   StyleConsumptionRecord,
 } from '../../services/styleConsumptionRegistry';
 
 interface FobCostingCalculatorProps {
   onNavigate?: (module: NavigationModule, quoteId: string) => void;
+  cloudBacked?: boolean;
 }
 
-export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNavigate }) => {
-  const existingCostings = storageService.getCostings();
-  const [selectedSheetId, setSelectedSheetId] = useState<string>(existingCostings[0]?.id || 'cost-01');
+export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNavigate, cloudBacked = true }) => {
 
   // General Order Context
-  const [styleNumber, setStyleNumber] = useState('GF-2026-TS08');
-  const [buyerName, setBuyerName] = useState('H&M Hennes & Mauritz GBC');
-  const [orderQty, setOrderQty] = useState<number>(30000);
+  const [styleNumber, setStyleNumber] = useState('');
+  const [buyerName, setBuyerName] = useState('');
+  const [orderQty, setOrderQty] = useState<number>(0);
   const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP'>('USD');
   const [displayUnit, setDisplayUnit] = useState<'perPc' | 'perDoz'>('perPc');
 
   // CAD Consumption Source
   const [cadUnit, setCadUnit] = useState<'kg' | 'yards'>('kg');
-  const [cadConsumptionPerPc, setCadConsumptionPerPc] = useState<number>(0.245); // e.g. 0.245 kg/pc for knit tee
-  const [fabricUnitPrice, setFabricUnitPrice] = useState<number>(8.5); // e.g. $8.50 / kg
+  const [cadConsumptionPerPc, setCadConsumptionPerPc] = useState<number>(0);
+  const [fabricUnitPrice, setFabricUnitPrice] = useState<number>(0);
 
   // Itemized Making Cost Elements (in USD per piece)
-  const [sewingCost, setSewingCost] = useState<number>(1.25); // Legacy variable name: complete cutting, sewing and finishing CM per piece
+  const [sewingCost, setSewingCost] = useState<number>(0); // Legacy variable name: complete cutting, sewing and finishing CM per piece
   const [appliedSmv, setAppliedSmv] = useState<{ styleNumber: string; result: ProductCmResult } | null>(null);
   const staleSmv = appliedSmv !== null && appliedSmv.styleNumber !== styleNumber;
-  const [accessoriesCost, setAccessoriesCost] = useState<number>(0.65); // Accessories cost (labels, buttons, thread, polybag, carton)
-  const [otherCost, setOtherCost] = useState<number>(0.25); // Other cost (overhead, rejection/defect allowance, inspection)
-  const [printEmbroideryCost, setPrintEmbroideryCost] = useState<number>(0.45); // Print/Embroidery cost (screen print / embroidery)
-  const [washingCost, setWashingCost] = useState<number>(0.2); // Washing cost (enzyme/silicone softener wash)
+  const [accessoriesCost, setAccessoriesCost] = useState<number>(0); // Accessories cost (labels, buttons, thread, polybag, carton)
+  const [otherCost, setOtherCost] = useState<number>(0); // Other cost (overhead, rejection/defect allowance, inspection)
+  const [printEmbroideryCost, setPrintEmbroideryCost] = useState<number>(0); // Print/Embroidery cost (screen print / embroidery)
+  const [washingCost, setWashingCost] = useState<number>(0); // Washing cost (enzyme/silicone softener wash)
   const [commercialCostPct, setCommercialCostPct] = useState<number>(DEFAULT_COMMERCIAL_COST_PCT);
 
   // Direct Total Making Cost Adjustment Override (inclusive of commercial cost)
@@ -72,13 +76,14 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [savedConsumptionList, setSavedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
     listStyleConsumptionRecords()
   );
-  const [description,setDescription] = useState('Basic Crew-Neck T-Shirt');
+  const [description,setDescription] = useState('');
   const [fabric,setFabric] = useState('');
   const [quoteError,setQuoteError] = useState('');
   const [matchedConsumption, setMatchedConsumption] = useState<StyleConsumptionRecord | null>(null);
   const [developmentDraft,setDevelopmentDraft]=useState<DevelopmentFobHandoff|null>(null);
   const [developmentCostsConfirmed,setDevelopmentCostsConfirmed]=useState(false);
   const hydratedRef=useRef(false);
+  const costsForStyle=useRef('');
   // Loaded gross consumption and the wastage already inside it. null = manual entry with unknown wastage.
   const [wastageBase,setWastageBase]=useState<{gross:number;pct:number;fabricCost:number;otherCost:number}|null>(null);
   const [otherFabricsCost,setOtherFabricsCost]=useState(0); // Pocketing, lining and other fabrics, USD/pc
@@ -101,10 +106,24 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     calculateCommercialCosting(calculatedFabricCostPerPc, nonCommercialMakingCost, commercialCostPct,
       isManualMakingOverride ? customTotalMakingCost : undefined);
 
-  const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
-    setStyleNumber(rec.styleNumber);
-    setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
+  /** Brings back the costs saved for this style, so they are not typed again. */
+  const restoreSavedCosts = (style: string) => {
+    const saved = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(style));
+    setSewingCost(saved?.sewingCostPerPc ?? 0);
+    setAccessoriesCost(saved?.accessoriesCostPerPc ?? 0);
+    setOtherCost(saved?.otherCostPerPc ?? 0);
+    setPrintEmbroideryCost(saved?.printEmbroideryCostPerPc ?? 0);
+    setWashingCost(saved?.washingCostPerPc ?? 0);
+    setCommercialCostPct(saved?.commercialCostPct ?? DEFAULT_COMMERCIAL_COST_PCT);
+    setUpliftPct(saved?.fobUpliftPct ?? 5);
     setIsManualMakingOverride(false);
+    setAppliedSmv(null);
+  };
+
+  const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
+    if (normalizeStyleKey(rec.styleNumber) !== normalizeStyleKey(costsForStyle.current)) restoreSavedCosts(rec.styleNumber);
+    costsForStyle.current = rec.styleNumber;
+    setStyleNumber(rec.styleNumber);
     setBuyerName(rec.buyerName || '');
     setDescription(rec.styleName || rec.productCategory || '');
     setFabric(rec.fabricName || '');
@@ -134,7 +153,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
       setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setOtherFabricsCost(draft.otherFabricsCostPerPcUSD??0);setFabricUnitPrice(Number(((draft.fabricCostPerPcUSD-(draft.otherFabricsCostPerPcUSD??0))/draft.grossYardsPerPc).toFixed(3)));
       loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD,otherCost:draft.otherFabricsCostPerPcUSD??0}:null);setOrderQty(draft.orderQuantity||0);
-      setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);setIsManualMakingOverride(false);setAppliedSmv(null);
+      restoreSavedCosts(draft.styleNumber);costsForStyle.current=draft.styleNumber;
       return;
     }
     setSavedConsumptionList(listStyleConsumptionRecords());
@@ -173,6 +192,35 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     }
   }, []);
 
+  const [sheetFields, setSheetFields] = useState<CostSheetFields>({ season: '', ratioText: '' });
+  const [sheetDetails, setSheetDetails] = useState<CostSheetDetails | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetError, setSheetError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setSheetDetails(null);
+    setSheetError('');
+    setSheetFields({ season: '', ratioText: '' });
+    if (!styleNumber.trim()) { setSheetBusy(false); return; }
+    setSheetBusy(true);
+    // Wait until typing stops before looking the style up.
+    const timer = setTimeout(async () => {
+      try {
+        const details = await loadCostSheetDetails(styleNumber, cloudBacked);
+        const imageDataUrl = await pictureForPdf(details.imageUrl).catch(() => undefined);
+        if (!active) return;
+        const savedRatio = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(styleNumber))?.sizeRatio;
+        setSheetDetails(details);
+        setSheetFields({ imageDataUrl, season: details.season, ratioText: formatSizeRatio(Object.keys(details.sizeRatio).length ? details.sizeRatio : savedRatio ?? {}) });
+      } catch {
+        if (active) setSheetError('Picture and size details could not be loaded. You can enter them here.');
+      } finally {
+        if (active) setSheetBusy(false);
+      }
+    }, 400);
+    return () => { active = false; clearTimeout(timer); };
+  }, [styleNumber, cloudBacked]);
+
   const handleStyleNumberChange = (nextStyleNo: string) => {
     if(developmentDraft)return;
     if (nextStyleNo !== styleNumber) {
@@ -190,7 +238,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   };
 
   // Factory Margin & Calculation
-  const [upliftPct] = useState<number>(5.0); // User-requested quotation uplift; not a profit margin.
+  const [upliftPct, setUpliftPct] = useState<number>(5.0); // User-requested quotation uplift; not a profit margin.
   const [hasSaved, setHasSaved] = useState(false);
 
   // Invalidate development confirmation if any costing input changes.
@@ -232,8 +280,9 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const totalFabricRequired = cadConsumptionPerPc * orderQty;
 
   // Percentage Distribution
-  const fabricSharePct = (calculatedFabricCostPerPc / calculatedFOBPerPc) * 100;
-  const makingSharePct = (effectiveMakingCost / calculatedFOBPerPc) * 100;
+  const shareBase = calculatedFOBPerPc || 1;
+  const fabricSharePct = (calculatedFabricCostPerPc / shareBase) * 100;
+  const makingSharePct = (effectiveMakingCost / shareBase) * 100;
   const profitSharePct = 0;
 
   // Handler: When user explicitly edits the Total Making Cost box
@@ -257,7 +306,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     setDescription(''); setFabric('');
     if (presetKey === 'knit_tee') {
       setStyleNumber('GF-2026-TS08');
-      setBuyerName('H&M Hennes & Mauritz GBC');
+      setBuyerName('');
       setCadUnit('kg');
       setCadConsumptionPerPc(0.245);
       setFabricUnitPrice(8.5);
@@ -268,7 +317,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setWashingCost(0.2);
     } else if (presetKey === 'woven_parka') {
       setStyleNumber('GF-2026-JK01');
-      setBuyerName('Target Sourcing Services');
+      setBuyerName('');
       setCadUnit('yards');
       setCadConsumptionPerPc(1.42);
       setFabricUnitPrice(8.75);
@@ -279,7 +328,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setWashingCost(1.2);
     } else if (presetKey === 'french_terry_hoodie') {
       setStyleNumber('GF-2026-HD07');
-      setBuyerName('Inditex (Zara / Pull&Bear)');
+      setBuyerName('');
       setCadUnit('kg');
       setCadConsumptionPerPc(0.485);
       setFabricUnitPrice(7.8);
@@ -290,7 +339,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setWashingCost(0.45);
     } else if (presetKey === 'denim_jeans') {
       setStyleNumber('GF-2026-DN04');
-      setBuyerName('Next Sourcing Limited');
+      setBuyerName('');
       setCadUnit('yards');
       setCadConsumptionPerPc(1.38);
       setFabricUnitPrice(4.65);
@@ -304,10 +353,11 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   };
 
   const handleSaveCostSheet = () => {
-    if (staleSmv || developmentDraft) return;
+    if (staleSmv || !styleNumber.trim()) return;
+    const previous = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(styleNumber));
     const newSheet: FobCostingSheet = {
-      id: selectedSheetId || `cost-${Date.now()}`,
-      quoteRef: `QT-${Date.now().toString().slice(-4)}`,
+      id: previous?.id ?? `cost-${Date.now()}`,
+      quoteRef: previous?.quoteRef ?? `CS-${Date.now().toString().slice(-6)}`,
       styleNumber,
       buyerName,
       orderQty,
@@ -317,13 +367,15 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       costOfMakingCMPerPc: sewingCost,
       washAndPrintCostPerPc: printEmbroideryCost + washingCost,
       commercialAndTestingPerPc: commercialCost + otherCost,
-      freightCostPerPc: 0.35,
+      freightCostPerPc: 0,
       factoryMarginPct: 0,
       fobUpliftPct: upliftPct,
       ...(wastagePct !== null ? { fabricWastagePct: wastagePct } : {}),
       calculatedFOBPerPc: calculatedFOBPerPc,
       calculatedFOBPerDoz: calculatedFOBPerDoz,
-      status: 'Approved',
+      status: 'Draft',
+      ...(developmentDraft ? { isEstimate: true } : {}),
+      sizeRatio: ratioOrEmpty(sheetFields.ratioText),
       // Enhanced fields
       cadConsumptionPerPc,
       cadConsumptionUnit: cadUnit,
@@ -413,6 +465,52 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     document.body.removeChild(link);
   };
 
+  // Cost sheet PDF: details come from CAD Studio, the Style Library and Order Entry.
+  const orderSizes = sheetDetails?.orderSizes?.quantity === orderQty ? sheetDetails.orderSizes.sizes : null;
+  const profile = storageService.getCompanyProfile();
+  const ownProfile = storageService.hasOwnCompanyProfile();
+  const costSheet = buildCostSheet({
+    styleNumber, description, buyerName, orderQty,
+    season: sheetFields.season,
+    garmentType: sheetDetails?.garmentType || matchedConsumption?.productCategory || '',
+    sizeRatio: ratioOrEmpty(sheetFields.ratioText),
+    sizeQuantities: orderSizes,
+    imageDataUrl: sheetFields.imageDataUrl,
+    isEstimate: !!developmentDraft,
+    markerEfficiencyPct: sheetDetails?.markerEfficiencyPct ?? matchedConsumption?.markerEfficiencyPct,
+    fabric: {
+      name: fabric, composition: sheetDetails?.composition ?? '', gsm: sheetDetails?.gsm ?? matchedConsumption?.gsm ?? 0,
+      usableWidthInches: sheetDetails?.usableWidthInches ?? matchedConsumption?.usableWidthInches ?? 0,
+      unit: cadUnit, grossPerPc: cadConsumptionPerPc, wastagePct, unitPrice: fabricUnitPrice, costPerPc: calculatedFabricCostPerPc - otherFabricsCost,
+    },
+    otherFabrics: { names: sheetDetails?.otherFabricNames ?? [], costPerPc: otherFabricsCost },
+    cm: sewingCost,
+    cmNote: appliedSmv && !staleSmv ? `${appliedSmv.result.smv} SMV, ${appliedSmv.result.efficiencyPct ?? '-'}% efficiency` : '',
+    accessories: accessoriesCost, printEmbroidery: printEmbroideryCost, washing: washingCost, other: otherCost,
+    commercialPct: commercialCostPct, commercialCost, manualMakingCost: isManualMakingOverride ? effectiveMakingCost : null,
+    upliftPct, fobPerPc: calculatedFOBPerPc,
+    company: ownProfile ? { name: profile.companyName, address: profile.officeAddress || profile.factoryAddress, email: profile.contactEmail, phone: profile.phone } : { name: profile.companyName },
+    date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Dhaka' }).format(new Date()),
+  });
+  const handlePicture = async (file: File) => {
+    setSheetError('');
+    const url = URL.createObjectURL(file);
+    const picture = await pictureForPdf(url);
+    URL.revokeObjectURL(url);
+    if (picture) setSheetFields((prev) => ({ ...prev, imageDataUrl: picture }));
+    else setSheetError('This picture could not be read. Use a JPG or PNG file.');
+  };
+  const handleDownloadCostSheet = (audience: 'internal' | 'buyer') => {
+    setSheetError('');
+    if (audience === 'buyer' && developmentDraft && !developmentCostsConfirmed) { setSheetError('Tick the review box in the yellow estimate notice before creating a buyer offer.'); return; }
+    try {
+      const name = styleNumber.trim().replace(/[^\w.-]+/g, '_');
+      costSheetPdf(costSheet, audience).save(`${name}_${audience === 'internal' ? 'FOB_Cost_Sheet_INTERNAL' : 'FOB_Price_Offer'}.pdf`);
+    } catch {
+      setSheetError('The PDF could not be created. Remove the picture and try again.');
+    }
+  };
+
   const mult = displayUnit === 'perDoz' ? 12 : 1;
   const unitLabel = displayUnit === 'perDoz' ? '/ doz' : '/ pc';
 
@@ -476,8 +574,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
           <button
             onClick={handleSaveCostSheet}
-              disabled={staleSmv || !!developmentDraft}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f1c3f] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-slate-800 transition-colors"
+              disabled={staleSmv || !styleNumber.trim()}
+            className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-1.5 rounded-lg bg-[#0f1c3f] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-slate-800 transition-colors"
           >
             {hasSaved ? <Check className="h-3.5 w-3.5 text-teal-400" /> : <Save className="h-3.5 w-3.5" />}
             <span>{hasSaved ? 'Saved to System' : 'Save Cost Sheet'}</span>
@@ -488,7 +586,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       {developmentDraft && <section className="rounded-lg bg-amber-50 border border-amber-300 p-4 text-sm text-amber-900 space-y-2" role="region" aria-label="Development FOB estimate">
         <h2 className="font-bold">DEVELOPMENT FOB ESTIMATE — NOT AN OFFICIAL QUOTE</h2>
         <p>Estimated barrel-pant marker: {developmentDraft.grossYardsPerPc} yd/pc, fabric cost USD {developmentDraft.fabricCostPerPcUSD.toFixed(3)}/pc. Fabric price is a blended rate across allocated qualities. Change fabric settings in CAD Tab 3 and regenerate if needed.</p>
-        <p>Enter actual CM, accessories (including elastic), washing, print and other costs. Commercial cost is calculated automatically at the displayed percentage; confirm this estimate before export. A quotation from this estimate is marked Indicative; an approved cost sheet needs a verified CAD marker.</p>
+        <p>Enter actual CM, accessories (including elastic), washing, print and other costs. Commercial cost is calculated automatically at the displayed percentage; confirm this estimate before export. A quotation from this estimate is marked Indicative; a saved cost sheet stays a draft estimate.</p>
         <details><summary className="font-semibold cursor-pointer">Review pattern assumptions</summary><ul className="list-disc pl-5">{developmentDraft.assumptions.map(a=><li key={a}>{a}</li>)}</ul></details>
         <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={developmentCostsConfirmed} onChange={e=>setDevelopmentCostsConfirmed(e.target.checked)} /> I reviewed all making costs and fabric assumptions for this indicative FOB estimate.</label>
       </section>}
@@ -498,7 +596,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         <div className="flex items-center gap-2 overflow-x-auto text-xs">
           <span className="text-slate-500 font-semibold flex items-center gap-1">
             <Scissors className="h-3.5 w-3.5 text-teal-600" />
-            Import CAD Marker Spec:
+            Example costings:
           </span>
           <button
             disabled={!!developmentDraft} onClick={() => handleSelectCadPreset('knit_tee')}
@@ -553,6 +651,19 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
           <span className="text-slate-400">pcs</span>
         </div>
       </div>
+
+      <CostSheetPanel
+        fields={sheetFields}
+        onChange={(next) => setSheetFields((prev) => ({ ...prev, ...next }))}
+        onPicture={(file) => void handlePicture(file)}
+        sheet={costSheet}
+        warnings={costSheetWarnings(costSheet)}
+        orderNumber={sheetDetails?.orderSizes?.orderNumber}
+        busy={sheetBusy}
+        blocked={!styleNumber.trim() ? 'Open or enter a style first.' : calculatedFabricCostPerPc <= 0 ? 'Enter the fabric consumption and price first.' : staleSmv ? 'Recalculate CM for this style first.' : ''}
+        error={sheetError}
+        onDownload={handleDownloadCostSheet}
+      />
 
       {/* Main 2-Column Working Area */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1024,11 +1135,13 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   <Percent className="h-3.5 w-3.5 text-teal-300" />
                   FOB quote uplift:
                 </span>
-                <span className="font-mono font-bold text-sm text-teal-300 bg-white/15 px-2 py-0.5 rounded">
-                  {upliftPct.toFixed(1)}%
-                </span>
+                <label className="inline-flex items-center gap-1 font-mono font-bold text-sm text-teal-200">
+                  <input type="number" min="0" max="100" step="0.5" aria-label="FOB quote uplift percent" value={upliftPct}
+                    onChange={(e) => setUpliftPct(Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)))}
+                    className="w-16 rounded border border-white/30 bg-white/15 px-2 py-0.5 text-right text-white focus:outline-none focus:ring-2 focus:ring-teal-300" />%
+                </label>
               </div>
-              <p className="text-[10px] leading-relaxed text-slate-300">Calculated as total fabric and making cost × 1.05. This commercial uplift is not a verified factory profit margin.</p>
+              <p className="text-[10px] leading-relaxed text-slate-300">Calculated as total fabric and making cost × {(1 + upliftPct / 100).toFixed(3)}. This commercial uplift is not a verified factory profit margin.</p>
             </div>
 
             {/* Fast Order Financial Summary */}
@@ -1064,7 +1177,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                 </span>
               </div>
               <div className="text-slate-300">Buyer total uses the rounded unit price. Before rounding: ${(calculatedFOBPerPc * orderQty).toLocaleString('en-US',{maximumFractionDigits:2})}</div>
-              <div className="flex justify-between text-slate-300"><span>Requested quote uplift (5%):</span><span className="font-mono font-bold text-teal-300">{currency} {(totalCostPerPc * upliftPct / 100 * orderQty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span></div>
+              <div className="flex justify-between text-slate-300"><span>Requested quote uplift ({upliftPct}%):</span><span className="font-mono font-bold text-teal-300">{currency} {(totalCostPerPc * upliftPct / 100 * orderQty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span></div>
             </div>
           </div>
 
@@ -1083,22 +1196,22 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                 title={`Fabric: ${fabricSharePct.toFixed(1)}%`}
               />
               <div
-                style={{ width: `${(sewingCost / calculatedFOBPerPc) * 100}%` }}
+                style={{ width: `${(sewingCost / shareBase) * 100}%` }}
                 className="bg-indigo-600 transition-all"
                 title="Total CM (cutting, sewing, finishing)"
               />
               <div
-                style={{ width: `${(accessoriesCost / calculatedFOBPerPc) * 100}%` }}
+                style={{ width: `${(accessoriesCost / shareBase) * 100}%` }}
                 className="bg-amber-500 transition-all"
                 title="Accessories"
               />
               <div
-                style={{ width: `${((printEmbroideryCost + washingCost) / calculatedFOBPerPc) * 100}%` }}
+                style={{ width: `${((printEmbroideryCost + washingCost) / shareBase) * 100}%` }}
                 className="bg-purple-500 transition-all"
                 title="Wash & Print"
               />
               <div
-                style={{ width: `${((otherCost + commercialCost) / calculatedFOBPerPc) * 100}%` }}
+                style={{ width: `${((otherCost + commercialCost) / shareBase) * 100}%` }}
                 className="bg-slate-500 transition-all"
                 title="Other & Commercial"
               />

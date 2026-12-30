@@ -19,6 +19,9 @@ import {
 } from 'lucide-react';
 import { QualityInspectionItem } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
+import { aqlPlan, inspectionResult } from '../../services/aqlSampling';
+import { loadRows } from '../../services/sampleRecords';
+import { OrderPicker } from '../common/OrderPicker';
 
 const INITIAL_INSPECTIONS: QualityInspectionItem[] = [
   {
@@ -104,17 +107,7 @@ const INITIAL_INSPECTIONS: QualityInspectionItem[] = [
 ];
 
 export const InspectionReportManager: React.FC = () => {
-  const [inspections, setInspections] = useState<QualityInspectionItem[]>(() => {
-    const saved = localStorage.getItem('arina_quality_inspections');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return INITIAL_INSPECTIONS;
-  });
+  const [inspections, setInspections] = useState<QualityInspectionItem[]>(() => loadRows('arina_quality_inspections', INITIAL_INSPECTIONS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [resultFilter, setResultFilter] = useState('All');
@@ -154,56 +147,59 @@ export const InspectionReportManager: React.FC = () => {
 
   const handleOpenNewModal = () => {
     setFormData({
-      poNumber: 'PO-89201',
-      styleNumber: 'NX-9921',
-      buyerName: 'Next Sourcing UK',
+      poNumber: '',
+      styleNumber: '',
+      buyerName: '',
       inspectionType: 'Final Buyer Audit',
-      standard: 'AQL 1.5',
-      lotSizePcs: 12000,
-      sampleSizePcs: 315,
+      standard: 'AQL 2.5',
+      lotSizePcs: 0,
+      sampleSizePcs: 0,
       criticalDefects: 0,
-      majorDefects: 5,
-      minorDefects: 9,
-      maxAllowedMajor: 10,
-      result: 'PASSED',
-      inspectorName: 'Engr. M. Rahman',
-      inspectionAgency: 'Intertek Bangladesh',
+      majorDefects: 0,
+      minorDefects: 0,
+      maxAllowedMajor: 0,
+      result: 'PENDING',
+      inspectorName: '',
+      inspectionAgency: '',
       date: new Date().toISOString().split('T')[0],
       certificateNumber: `AR-QA-${Date.now().toString().slice(-6)}`,
-      remarks: 'Garment passed all dimensional, visual, pull-test and needle detector safety criteria.',
+      remarks: '',
     });
     setIsModalOpen(true);
+  };
+
+  /** Sample size and acceptance number follow ISO 2859-1 whenever the lot or AQL changes. */
+  const withPlan = (next: Partial<QualityInspectionItem>): Partial<QualityInspectionItem> => {
+    const plan = aqlPlan(Number(next.lotSizePcs), Number(next.standard?.replace('AQL ', '')));
+    return plan ? { ...next, sampleSizePcs: plan.sampleSize, maxAllowedMajor: plan.accept } : next;
   };
 
   const handleSaveForm = (e: React.FormEvent) => {
     e.preventDefault();
     const critical = Number(formData.criticalDefects) || 0;
     const major = Number(formData.majorDefects) || 0;
-    const maxMajor = Number(formData.maxAllowedMajor) || 10;
-    let res: QualityInspectionItem['result'] = 'PASSED';
-    if (critical > 0 || major > maxMajor) {
-      res = major > maxMajor * 1.5 ? 'REJECTED' : 'RE-INSPECTION';
-    }
+    const maxMajor = Number(formData.maxAllowedMajor) || 0;
+    const res = inspectionResult({ critical, major, accept: maxMajor });
 
     const newItem: QualityInspectionItem = {
       id: `insp-${Date.now()}`,
-      poNumber: formData.poNumber || 'PO-00000',
-      styleNumber: formData.styleNumber || 'Style',
-      buyerName: formData.buyerName || 'Buyer',
+      poNumber: formData.poNumber || '',
+      styleNumber: formData.styleNumber || '',
+      buyerName: formData.buyerName || '',
       inspectionType: (formData.inspectionType as any) || 'Final Buyer Audit',
       standard: (formData.standard as any) || 'AQL 1.5',
-      lotSizePcs: Number(formData.lotSizePcs) || 1000,
-      sampleSizePcs: Number(formData.sampleSizePcs) || 125,
+      lotSizePcs: Number(formData.lotSizePcs) || 0,
+      sampleSizePcs: Number(formData.sampleSizePcs) || 0,
       criticalDefects: critical,
       majorDefects: major,
       minorDefects: Number(formData.minorDefects) || 0,
       maxAllowedMajor: maxMajor,
       result: res,
-      inspectorName: formData.inspectorName || 'Lead Auditor',
-      inspectionAgency: formData.inspectionAgency || 'Arina Quality Dept',
+      inspectorName: formData.inspectorName || '',
+      inspectionAgency: formData.inspectionAgency || '',
       date: formData.date || new Date().toISOString().split('T')[0],
       certificateNumber: formData.certificateNumber || `AR-QA-${Date.now().toString().slice(-6)}`,
-      remarks: formData.remarks || 'Standard visual and measurement inspection completed.',
+      remarks: formData.remarks || '',
     };
 
     saveToStorage([newItem, ...inspections]);
@@ -367,6 +363,7 @@ export const InspectionReportManager: React.FC = () => {
 
       {/* Inspection Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filteredInspections.length === 0 && <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">No inspection reports to show.</p>}
         {filteredInspections.map((insp) => (
           <div
             key={insp.id}
@@ -567,6 +564,7 @@ export const InspectionReportManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveForm} className="space-y-3 text-xs">
+              <OrderPicker label="Fill from an order" onPick={(o) => setFormData((prev) => withPlan({ ...prev, poNumber: o.orderNumber, styleNumber: o.styleNumber, buyerName: o.buyerName, lotSizePcs: o.totalOrderQuantity }))} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">PO Number</label>
@@ -608,7 +606,7 @@ export const InspectionReportManager: React.FC = () => {
                   <label className="block font-semibold text-slate-700 mb-1">AQL Standard</label>
                   <select
                     value={formData.standard}
-                    onChange={(e) => setFormData({ ...formData, standard: e.target.value as any })}
+                    onChange={(e) => setFormData(withPlan({ ...formData, standard: e.target.value as any }))}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 focus:border-teal-500 focus:outline-none"
                   >
                     <option value="AQL 1.0">AQL 1.0 (Strict)</option>
@@ -625,7 +623,8 @@ export const InspectionReportManager: React.FC = () => {
                   <input
                     type="number"
                     value={formData.lotSizePcs}
-                    onChange={(e) => setFormData({ ...formData, lotSizePcs: parseInt(e.target.value) || 0 })}
+                    min={1} required
+                    onChange={(e) => setFormData(withPlan({ ...formData, lotSizePcs: parseInt(e.target.value) || 0 }))}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 focus:border-teal-500 focus:outline-none"
                   />
                 </div>
@@ -634,6 +633,7 @@ export const InspectionReportManager: React.FC = () => {
                   <input
                     type="number"
                     value={formData.sampleSizePcs}
+                    min={1} required
                     onChange={(e) => setFormData({ ...formData, sampleSizePcs: parseInt(e.target.value) || 0 })}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 focus:border-teal-500 focus:outline-none"
                   />
@@ -649,6 +649,7 @@ export const InspectionReportManager: React.FC = () => {
                 </div>
               </div>
 
+              <p className="text-slate-600">Sample size and the major limit follow ISO 2859-1, level II, for lots of 281 pcs or more. Check the buyer&apos;s own AQL manual.</p>
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Critical Found</label>

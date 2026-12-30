@@ -180,6 +180,9 @@ try {
   const styleCard=main.locator('div.group').filter({has:page.getByText('PERSIST-TEST-001',{exact:true})});
   assert.equal(await styleCard.locator('img').getAttribute('src'),newStyle.imageUrl);
   console.log('PASS create style, safe quota failure, cloud save retry, separate image storage and cloud restore');
+  // Leave the catalog before injecting the next synthetic fixture; remount it to read that fixture.
+  await page.locator('aside button').filter({has:page.getByText('Buyer management',{exact:true})}).first().click();
+  await main.getByRole('button',{name:'Create New Style',exact:true}).waitFor({state:'detached'});
   // Style cards open the current Universal CAD screen with the selected style, not the legacy importer.
   await page.evaluate(()=>localStorage.setItem('arina_styles_v2',JSON.stringify([{
     id:'catalog-handoff-test',styleNumber:'CAD-HANDOFF-TEST',styleName:'Panelled Trouser Test',styleDescription:'Demo style for navigation',category:'Trouser',

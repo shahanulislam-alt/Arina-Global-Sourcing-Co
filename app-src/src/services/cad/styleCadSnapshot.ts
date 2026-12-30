@@ -6,8 +6,9 @@ export const MAX_CAD_SNAPSHOT_BYTES = 22_000_000;
  * Increase whenever a pattern, marker or consumption correction changes calculated results.
  * Saved reports from an earlier revision are then flagged for recalculation.
  * 2: marker pieces aligned to the lengthwise grain (PR #47). Earlier reports carry no revision.
+ * 3: contour interlock nesting.
  */
-export const CAD_ENGINE_REVISION = 2;
+export const CAD_ENGINE_REVISION = 3;
 export interface StyleCadSnapshot {
   schemaVersion: 1;
   engineRevision?: number;

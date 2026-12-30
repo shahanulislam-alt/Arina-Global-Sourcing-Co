@@ -4,18 +4,20 @@ import { BuyerQuotation } from '../../types';
 
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
-import { customerFabricText } from '../../services/quotationFromCosting';
+import { customerFabricText, withBuyerTerms } from '../../services/quotationFromCosting';
 import { buildCostSheet, costSheetPdf } from '../../services/fobCostSheet';
 import { loadCostSheetDetails, pictureForPdf } from '../../services/costSheetDetails';
 import { splitQuantityByRatio, type SizeRatio } from '../../services/sizeRatio';
 import { DEMO_COMPANY } from '../../data/mockData';
 
 export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:boolean}> = ({quoteId, cloudBacked = true}) => {
-  const [quotation, setQuotation] = useState<BuyerQuotation | undefined>(() => {
+  const [saved, setQuotation] = useState<BuyerQuotation | undefined>(() => {
     const list = storageService.getQuotations();
     return quoteId ? list.find(q=>q.id===quoteId) : list[0];
   });
-
+  // Buyer Management owns the terms: read them each time instead of trusting the copy made with the quotation.
+  const terms = saved ? withBuyerTerms(saved, storageService.getBuyers()) : null;
+  const quotation = terms?.quote;
 
   const [isSent, setIsSent] = useState(quotation?.status === 'Sent');
 
@@ -77,6 +79,14 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:bo
     setQuotation(updated);
   };
 
+  const reopenWithCurrentTerms = () => {
+    if (!terms) return;
+    const updated = { ...terms.current, status: 'Pending' as const };
+    storageService.saveQuotation(updated);
+    setQuotation(updated);
+    setIsSent(false);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -131,6 +141,17 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:bo
         {sheet && <p className="rounded-lg border border-slate-300 bg-slate-50 p-3 text-slate-800"><strong>Internal, not printed:</strong> our cost ${sheet.costPerPc.toFixed(2)} + {sheet.upliftPct}% = customer price ${sheet.fobPerPc.toFixed(2)} per piece. Extra on this order: ${((sheet.fobPerPc - sheet.costPerPc) * sheet.orderQty).toLocaleString('en-US', { maximumFractionDigits: 0 })}.</p>}
         {!sheet && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">This quotation was made before the two costing sheets were added. Open the style in Costing and generate it again to download them.</p>}
         {!address && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">Your company address is not shown. Save your details in Company Settings, then generate the quotation again.</p>}
+        {quotation.id.startsWith('quote-') && terms && (terms.count === 1
+          ? quotation.status === 'Pending'
+            ? <p className="text-slate-600">Payment terms, contact and address come from Buyer Management and update automatically until you mark this quotation as sent.</p>
+            : terms.changed && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+                <p>Buyer details changed after this quotation was sent. Buyer Management now has payment terms: <strong>{terms.current.paymentTerms}</strong>.</p>
+                <button type="button" onClick={reopenWithCurrentTerms} className="rounded-lg bg-amber-800 px-3 py-1.5 font-semibold text-white hover:bg-amber-900">Update and send again</button>
+              </div>)
+          : <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">{terms.count > 1
+              ? `Buyer Management has ${terms.count} buyers named “${quotation.buyerName}”, so the payment terms cannot be filled in automatically. Archive the extra one.`
+              : `“${quotation.buyerName}” is not in Buyer Management, so the payment terms cannot be filled in automatically. Add the buyer there with the same name.`}</p>)}
         {pdfError && <p role="alert" className="font-semibold text-rose-700">{pdfError}</p>}
       </div>
 

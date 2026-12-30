@@ -1,5 +1,7 @@
 import {PieceEditor,PieceReport} from './PieceFabric';
 import { getPanelledTrouserPlan } from '../../services/cad/fashionPatternPlan';
+import { barrelDevelopmentTemplate } from '../../services/cad/barrelDevelopment';
+import { DEVELOPMENT_FOB_KEY, developmentFobHandoff } from '../../services/cad/developmentFobBridge';
 import type {PiecePlan} from '../../services/cad/piecePlan';
 import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
@@ -190,6 +192,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const [approvedByTechnician, setApprovedByTechnician] = useState(false);
   const [constructionConfirmed, setConstructionConfirmed] = useState(false);
   const [compareWidths, setCompareWidths] = useState(true);
+  const [developmentMode,setDevelopmentMode] = useState(true);
+  const [developmentError,setDevelopmentError] = useState('');
 
   // Pipeline Output & Status
   const [isRunning, setIsRunning] = useState(false);
@@ -213,13 +217,28 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const setFabrics:typeof writeFabrics=(update)=>{ invalidatePlan(); writeFabrics(update); };
   const activeTemplate = useMemo(() => findTemplateById(templateId), [templateId]);
   const fashionPlan = useMemo(() => getPanelledTrouserPlan(extraction), [extraction]);
+  const isDevelopment = !!fashionPlan && developmentMode;
+  const pieceTemplate = fashionPlan ? barrelDevelopmentTemplate(activeTemplate) : activeTemplate;
+  const generateLabel = fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
+  const developmentSummary = pipelineResult?.developmentEstimate;
   const fashionPanel = fashionPlan && (
     <div className="rounded-xl border border-teal-300 bg-white p-4 space-y-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-teal-900">Fashion Pattern Component Plan — Panelled / Barrel Leg</h3><span className="text-amber-800 font-semibold">Development review · Base {fashionPlan.baseSize}</span></div>
-      <p className="text-slate-700">Separate shaped leg panels are indicated by the customer measurements. The standard trouser block cannot produce these cut pieces accurately. This is a component plan, not a generated cutting pattern.</p>
+      <p className="text-slate-700">Dedicated panelled / barrel-leg development block detected from the customer chart. Generate quotation-only geometry and markers, or review requirements for production CAD.</p>
       <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-100"><tr><th className="p-2">Fashion component</th><th className="p-2">Proposed cut quantity</th><th className="p-2">Pattern requirements</th></tr></thead><tbody>{fashionPlan.components.map(c=><tr key={c.name} className="border-b border-slate-100"><td className="p-2 font-semibold">{c.name}</td><td className="p-2">{c.qty}</td><td className="p-2">{c.note}</td></tr>)}</tbody></table></div>
       <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-100"><tr><th className="p-2">POM</th><th className="p-2">Fashion / fit control</th><th className="p-2">Base {fashionPlan.baseSize}</th><th className="p-2">Sizes requiring confirmation</th></tr></thead><tbody>{fashionPlan.controls.map(c=><tr key={c.label} className="border-b border-slate-100"><td className="p-2">{c.code}</td><td className="p-2">{c.label}</td><td className="p-2 font-mono">{c.display}</td><td className="p-2 text-amber-800">{c.pendingSizes.length?c.pendingSizes.join(' / '):'—'}</td></tr>)}</tbody></table></div>
-      <p className="rounded bg-amber-50 p-2 text-amber-900">Confirm the actual sample, panel length and all join curves, elastic construction, and missing grading/placement data. Generic CAD markers and costing are not released for this chart.</p>
+      <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="CAD generation mode">
+        <button type="button" aria-pressed={developmentMode} onClick={()=>{setDevelopmentMode(true);invalidatePlan();setDevelopmentError('');}} className={'rounded-lg border p-3 text-left font-bold '+(developmentMode?'border-teal-600 bg-teal-50 text-teal-900':'border-slate-200')}>Development &amp; FOB Costing <span className="block text-xs font-normal">Estimated pattern, marker and inquiry cost</span></button>
+        <button type="button" aria-pressed={!developmentMode} onClick={()=>{setDevelopmentMode(false);invalidatePlan();setDevelopmentError('');}} className={'rounded-lg border p-3 text-left font-bold '+(!developmentMode?'border-amber-500 bg-amber-50 text-amber-900':'border-slate-200')}>Production CAD <span className="block text-xs font-normal">Sample-verified pattern engineering required</span></button>
+      </div>
+      <p className="rounded bg-amber-50 p-2 text-amber-900">{developmentMode ? 'Development estimates missing panel length/grades and pocket dimensions without changing the buyer chart. Review actual fabric price, width and shrinkage in Tab 3. No production DXF, approval or bulk cutting.' : 'Production block: confirm actual sample, panel length, join curves, elastic construction, grading and pocket placement; seam-trued production geometry is not yet implemented.'}</p>
+      {developmentError && <p role="alert" className="rounded bg-rose-50 border border-rose-200 p-3 text-rose-800">{developmentError}</p>}
+      {developmentSummary && <div className="space-y-2">
+        <h4 className="font-bold text-amber-900">Development assumptions (mm, before seam/shrink allowances)</h4>
+        <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-100"><tr><th className="p-2">Size</th><th>Panel length</th><th>Top / mid / hem</th><th>Mid from top</th><th>Pocket W × L</th><th>Estimated fields</th></tr></thead>
+        <tbody>{developmentSummary.sizes.map(v=><tr key={v.size} className="border-b"><td className="p-2 font-semibold">{v.size}</td><td>{v.panelLengthMm}</td><td>{v.topMm} / {v.midMm} / {v.bottomMm}</td><td>{v.midPositionMm}</td><td>{v.pocketWidthMm} × {v.pocketLengthMm}</td><td className="text-amber-800">{v.estimatedFields.join(', ')||'Supplied dimensions; shape still estimated'}</td></tr>)}</tbody></table></div>
+        <ul className="list-disc pl-5 text-slate-700 space-y-1">{developmentSummary.assumptions.map(a=><li key={a}>{a}</li>)}</ul>
+      </div>}
     </div>
   );
 
@@ -447,11 +466,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleRunPipeline = async (overrideApproved?: boolean) => {
     setIsRunning(true);
     setNotice(null);
+    setDevelopmentError('');
     try {
-      if (isCatalogStyle(styleNumber) && !(orderQuantity>0)) { setNotice('Enter the actual order quantity before generating consumption.'); return; }
+      if(fashionPlan && !developmentMode){const msg='Production CAD requires sample-verified, seam-trued barrel geometry. Select Development & FOB Costing to create a quotation estimate.'; setNotice(msg);setDevelopmentError(msg);return;}
+      if (!isDevelopment && isCatalogStyle(styleNumber) && !(orderQuantity>0)) { setNotice('Enter the actual order quantity before generating consumption.'); return; }
       if(!activeTemplate.isFlatKnitYarnEngine && (!Object.values(sizeRatios).some(v=>v>0) ||
         Object.entries(sizeRatios).some(([size,v])=>!Number.isInteger(v)||v<0||(v>0&&!extraction.sizeColumns.includes(size))))) {
         setNotice('Enter a positive marker ratio using sizes from the current measurement chart.');
+        if(isDevelopment)setDevelopmentError('Set a positive marker ratio in Tab 3.');
         return;
       }
       const result = await executeUniversalCadPipeline({
@@ -467,13 +489,22 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         sizeRatios,
         manualAdjustments,
         piecePlan,
+        developmentMode: isDevelopment,
         useSewFormerResearchAdapter: useSewFormerAdapter,
         preferRemoteVision,
         approvedByTechnician: overrideApproved ?? approvedByTechnician,
-        compareMultipleWidths: compareWidths,
+        compareMultipleWidths: !isDevelopment && compareWidths,
       });
 
       setPipelineResult(result);
+      if(result.developmentEstimate){
+        setDxfAuditResult(null);
+        setActivePatternSizeView(result.measurementExtraction.baseSize);
+        setSelectedPieceCode(result.gradedPatternsBySize[result.measurementExtraction.baseSize]?.[0]?.code||'');
+        setActiveTab('markers');
+        setNotice('Development estimate generated: '+result.totals.grossYardsPerPc+' yd/pc, USD '+result.totals.totalFabricCostPerPcUSD+'/pc fabric cost. Open Tab 6 for assumptions and estimated FOB costing. Not saved to production.');
+        return;
+      }
       if(result.markersByFabric.some(m=>m.unplacedPieces.length || !m.overlapVerifiedZero || !m.quantityVerifiedExact)){
         setNotice('Incomplete marker. Check fabric width or assignments. This run was not saved to costing.');
         setActiveTab('markers');
@@ -495,7 +526,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         );
       }
     } catch(error) {
-      setNotice(error instanceof Error ? error.message : 'CAD generation failed.');
+      const message=error instanceof Error ? error.message : 'CAD generation failed.';
+      setNotice(message);
+      if(isDevelopment){setDevelopmentError(message);setPipelineResult(null);}
     } finally {
       setIsRunning(false);
     }
@@ -557,9 +590,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const handleSyncToCosting = () => {
     if (!pipelineResult) return;
-    if (getPanelledTrouserPlan(pipelineResult.measurementExtraction)) {
-      setNotice('Fashion side-panel components require a dedicated draft before syncing consumption to costing.'); return;
+    if(pipelineResult.developmentEstimate){
+      try{ sessionStorage.setItem(DEVELOPMENT_FOB_KEY,JSON.stringify(developmentFobHandoff(pipelineResult))); onNavigate?.('fob-costing'); }
+      catch(e){setNotice(e instanceof Error?e.message:'Could not open development costing.');}
+      return;
     }
+    if (getPanelledTrouserPlan(pipelineResult.measurementExtraction)) {setNotice('Fashion panels require a completed development marker.');return;}
     if(pipelineResult.markersByFabric.some(m=>!m.quantityVerifiedExact||!m.overlapVerifiedZero||m.unplacedPieces.length)){
       setNotice('Correct the incomplete marker before syncing.');return;
     }
@@ -633,7 +669,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               ) : (
                 <Sparkles className="h-4 w-4 text-teal-400" />
               )}
-              <span>GENERATE CAD, MARKER &amp; CONSUMPTION</span>
+              <span>{generateLabel}</span>
             </button>
 
             <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
@@ -727,9 +763,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Order Qty (Pcs)</label>
             <input
               type="number"
-              min="1"
+              min={isDevelopment?0:1}
               value={orderQuantity}
-              onChange={(e) => setOrderQuantity(Math.max(1, parseInt(e.target.value, 10) || 1))}
+              onChange={(e) => setOrderQuantity(Math.max(isDevelopment?0:1, parseInt(e.target.value, 10) || (isDevelopment?0:1)))}
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono font-bold text-slate-900"
             />
           </div>
@@ -1361,7 +1397,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       {/* TAB 3: MULTI-FABRIC & SIZE RATIOS */}
       {activeTab === 'fabrics' && (
         <div className="space-y-5 text-xs">
-          <PieceEditor template={activeTemplate} fabrics={fabrics} plan={piecePlan}
+          {fashionPlan && <div className="rounded border border-amber-200 bg-amber-50 p-3 font-semibold text-amber-900">Barrel development: assign each shaped cut piece below. Patch pockets default to shell; choose pocketing or add actual extra parts if your sample requires them.</div>}
+          <PieceEditor template={pieceTemplate} fabrics={fabrics} plan={piecePlan}
             change={next=>{invalidatePlan();setPiecePlan(next);}} />
           {/* Size Ratio Bar */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
@@ -1369,14 +1406,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
               <h3 className="font-bold text-slate-900 uppercase tracking-wider">
                 Marker Size Ratio ({Object.values(sizeRatios).reduce((a, b) => a + b, 0)} Complete Garments per Marker)
               </h3>
-              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+              {!fashionPlan && <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={compareWidths}
                   onChange={(e) => setCompareWidths(e.target.checked)}
                 />
                 <span>Compare Multiple Roll Widths (45"–68") for Lowest Cost</span>
-              </label>
+              </label>}
             </div>
             <div className="flex flex-wrap gap-2">
               {extraction.sizeColumns.map((sz) => (
@@ -1458,7 +1495,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
                 <div className="text-xs text-teal-800">
                   <strong>Assigned pieces · </strong>
-                  {activeTemplate.components.filter(c => (piecePlan.assignments[c.codeSuffix] || resolveComponentFabric(fabrics,c)?.id) === fab.id)
+                  {pieceTemplate.components.filter(c => (piecePlan.assignments[c.codeSuffix] || resolveComponentFabric(fabrics,c)?.id) === fab.id)
                     .map(c => c.name + ' × ' + c.cuttingQuantity)
                     .concat(piecePlan.extras.filter(p=>p.fabricId===fab.id).map(p=>p.name+' × '+p.qty)).join(', ') ||
                     'None. Check the block or overlapping fabric roles.'}
@@ -1751,7 +1788,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     ) : (
                       <Sparkles className="h-4 w-4 text-teal-400" />
                     )}
-                    <span>GENERATE CAD, MARKER &amp; CONSUMPTION</span>
+                    <span>{generateLabel}</span>
                   </button>
                 </>
               )}
@@ -1825,7 +1862,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 </div>
 
                 {/* Pattern Master Manual Adjustment Tool */}
-                {activePiece && (
+                {activePiece && !pipelineResult.developmentEstimate && (
                   <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                       <span className="font-bold text-slate-900 uppercase flex items-center gap-1.5">
@@ -2065,6 +2102,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       {/* TAB 5: MULTI-FABRIC POLYGON MARKERS OR SWEATER YARN ENGINE */}
       {activeTab === 'markers' && (
         <div className="space-y-5 text-xs">
+          {fashionPlan && fashionPanel}
+          {developmentSummary && <p className="rounded border border-amber-300 bg-amber-50 p-3 font-bold text-amber-900">DEVELOPMENT MARKER — ESTIMATED ONLY. Verified placement and quantity do not verify seam shape or fit. Do not use for cutting or bulk booking.</p>}
           {!pipelineResult || (pipelineResult.markersByFabric.length === 0 && !pipelineResult.sweaterYarnSummary) ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center space-y-3">
               <Grid className="h-8 w-8 text-teal-600 mx-auto" />
@@ -2096,7 +2135,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     ) : (
                       <Sparkles className="h-4 w-4 text-teal-400" />
                     )}
-                    <span>GENERATE CAD, MARKER &amp; CONSUMPTION</span>
+                    <span>{generateLabel}</span>
                   </button>
                 </>
               )}
@@ -2326,13 +2365,15 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     ) : (
                       <Sparkles className="h-4 w-4 text-teal-400" />
                     )}
-                    <span>GENERATE CAD, MARKER &amp; CONSUMPTION</span>
+                    <span>{generateLabel}</span>
                   </button>
                 </>
               )}
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6 shadow-xs">
+              {developmentSummary && <section className="rounded border border-amber-300 bg-amber-50 p-3 text-amber-900"><h3 className="font-bold">DEVELOPMENT COSTING ESTIMATE — NOT FOR BULK PRODUCTION</h3><p>Review assumptions and actual fabric prices before quoting. Transfer to estimated FOB only; the standard production consumption registry is not updated.</p></section>}
+              {developmentSummary && fashionPanel}
               {/* Report Header + Export Buttons */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
                 <div>
@@ -2351,6 +2392,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    disabled={!!developmentSummary} title={developmentSummary?'Production cutting export unavailable for development estimates':undefined}
                     onClick={() => {
                       const dxf = exportPatternsToAamaDxf(basePieces);
                       triggerBrowserDownload(dxf, `${styleNumber}_AAMA_ASTM.dxf`, 'application/dxf');
@@ -2362,6 +2404,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   </button>
                   <button
                     type="button"
+                    disabled={!!developmentSummary} title={developmentSummary?'Production cutting export unavailable for development estimates':undefined}
                     onClick={() => {
                       const svg = exportPatternsToSvg(basePieces, `${styleNumber} (${activePatternSizeView})`);
                       triggerBrowserDownload(svg, `${styleNumber}_${activePatternSizeView}.svg`, 'image/svg+xml');
@@ -2373,6 +2416,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   </button>
                   <button
                     type="button"
+                    disabled={!!developmentSummary} title={developmentSummary?'Production cutting export unavailable for development estimates':undefined}
                     onClick={() => {
                       const pdfBytes = exportFullScalePatternPdf(basePieces, `${styleNumber} ${activePatternSizeView}`);
                       triggerBrowserDownload(new Uint8Array(pdfBytes), `${styleNumber}_1to1_Pattern.pdf`, 'application/pdf');
@@ -2385,8 +2429,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                   <button
                     type="button"
                     onClick={() => {
-                      const pdfBytes = exportMarkerLayoutPdf(pipelineResult.markersByFabric, styleNumber, buyerName);
-                      triggerBrowserDownload(new Uint8Array(pdfBytes), `${styleNumber}_Markers.pdf`, 'application/pdf');
+                      const pdfBytes = exportMarkerLayoutPdf(pipelineResult.markersByFabric, styleNumber, buyerName, !!developmentSummary);
+                      triggerBrowserDownload(new Uint8Array(pdfBytes), `${styleNumber}${developmentSummary?'_DEVELOPMENT':''}_Markers.pdf`, 'application/pdf');
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-50"
                   >
@@ -2399,7 +2443,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                       const xlsxBytes = exportConsumptionExcelWorkbook(pipelineResult);
                       triggerBrowserDownload(
                         new Uint8Array(xlsxBytes),
-                        `${styleNumber}_Arina_Consumption_Report.xlsx`,
+                        `${styleNumber}${developmentSummary?'_DEVELOPMENT':''}_Arina_Consumption_Report.xlsx`,
                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
                       );
                     }}
@@ -2412,7 +2456,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     type="button"
                     onClick={() => {
                       const pdfBytes = exportConsumptionReportPdf(pipelineResult);
-                      triggerBrowserDownload(new Uint8Array(pdfBytes), `${styleNumber}_Consumption_Report.pdf`, 'application/pdf');
+                      triggerBrowserDownload(new Uint8Array(pdfBytes), `${styleNumber}${developmentSummary?'_DEVELOPMENT':''}_Consumption_Report.pdf`, 'application/pdf');
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 font-bold text-white hover:bg-teal-700"
                   >
@@ -2436,7 +2480,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
-                    <span>Sync FOB Costing</span>
+                    <span>{developmentSummary?'Open Estimated FOB Costing':'Sync FOB Costing'}</span>
                   </button>
                 </div>
               </div>

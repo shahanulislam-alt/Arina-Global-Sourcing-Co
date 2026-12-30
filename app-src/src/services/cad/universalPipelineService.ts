@@ -27,12 +27,9 @@ import {
 } from './universalConsumptionEngine';
 
 import { fabricStepDetail, fabricTotals, yarnStepDetail, yarnTotals } from './reportWastage';
-import type { WastageCategory } from '../wastagePolicy';
 
 export interface RunUniversalPipelineInput {
   piecePlan?: PiecePlan;
-  /** Product category chosen for the fabric wastage standard. */
-  wastageCategory?: WastageCategory;
   /** Explicit opt-in to a quotation-only barrel marker. Never production-approved. */
   developmentMode?: boolean;
   buyerName: string;

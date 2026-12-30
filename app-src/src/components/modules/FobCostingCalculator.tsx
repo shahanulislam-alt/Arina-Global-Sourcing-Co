@@ -27,8 +27,8 @@ import {
 import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
-import { WastagePanel } from '../common/WastagePanel';
-import { adjustForWastage, type WastageCategory } from '../../services/wastagePolicy';
+import { WastageInput } from '../common/WastageInput';
+import { adjustForWastage } from '../../services/wastagePolicy';
 import {
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
@@ -79,13 +79,11 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [developmentDraft,setDevelopmentDraft]=useState<DevelopmentFobHandoff|null>(null);
   const [developmentCostsConfirmed,setDevelopmentCostsConfirmed]=useState(false);
   const hydratedRef=useRef(false);
-  const [wastageCategory,setWastageCategory]=useState<WastageCategory>('Circular Knit');
   // Loaded gross consumption and the wastage already inside it. null = manual entry with unknown wastage.
   const [wastageBase,setWastageBase]=useState<{gross:number;pct:number;fabricCost:number}|null>(null);
   const [wastagePct,setWastagePct]=useState<number|null>(null);
   const loadWastage=(base:{gross:number;pct:number;fabricCost:number}|null)=>{setWastageBase(base);setWastagePct(base?Number(base.pct.toFixed(2)):null);};
-  const handleWastageChange=(category:WastageCategory,pct:number)=>{
-    setWastageCategory(category);
+  const handleWastageChange=(pct:number)=>{
     if(!wastageBase)return;
     const gross=adjustForWastage(wastageBase.gross,wastageBase.pct,pct);
     setWastagePct(pct);
@@ -119,7 +117,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOrderQty(rec.orderQuantity);
     }
     setMatchedConsumption(rec);
-    setWastageCategory(rec.department === 'sweater' ? 'Knitwear' : rec.department === 'woven' ? 'Woven' : 'Circular Knit');
     // Net and gross give the allowance actually applied, including multi-fabric styles.
     loadWastage(rec.grossConsumptionPerPc > 0 && rec.netConsumptionPerPc > 0
       ? { gross: rec.grossConsumptionPerPc, pct: (rec.grossConsumptionPerPc / rec.netConsumptionPerPc - 1) * 100, fabricCost: 0 } : null);
@@ -133,7 +130,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if(draft){
       setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
       setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setFabricUnitPrice(Number((draft.fabricCostPerPcUSD/draft.grossYardsPerPc).toFixed(3)));
-      setWastageCategory(draft.wastageCategory??'Woven');loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD}:null);setOrderQty(draft.orderQuantity||0);
+      loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD}:null);setOrderQty(draft.orderQuantity||0);
       setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);setIsManualMakingOverride(false);setAppliedSmv(null);
       return;
     }
@@ -370,7 +367,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         '',
         '--- CAD FABRIC CONSUMPTION ---',
         `CAD Consumption Per Pc: ${cadConsumptionPerPc} ${cadUnit}/pc`,
-        ...(wastagePct !== null ? [`Fabric Wastage Included: ${wastagePct}% (${wastageCategory})`] : []),
+        ...(wastagePct !== null ? [`Fabric Wastage Included: ${wastagePct}%`] : []),
         `CAD Consumption Per Dozen: ${(cadConsumptionPerPc * 12).toFixed(3)} ${cadUnit}/doz`,
         `Fabric Unit Price: $${fabricUnitPrice.toFixed(2)} / ${cadUnit}`,
         `Calculated Fabric Cost Per Pc: $${calculatedFabricCostPerPc.toFixed(3)}`,
@@ -632,7 +629,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               )}
             </div>
 
-            <WastagePanel category={wastageCategory} pct={wastagePct} disabled={!wastageBase} onChange={handleWastageChange}
+            <WastageInput pct={wastagePct} disabled={!wastageBase} onChange={handleWastageChange}
               note={wastageBase
                 ? `Marker consumption without wastage: ${adjustForWastage(wastageBase.gross,wastageBase.pct,0)} ${cadUnit}/pc. The percentage replaces the previous allowance; it is not added twice.`
                 : 'Load a saved CAD consumption to adjust its wastage. A consumption typed by hand is used exactly as entered.'} />

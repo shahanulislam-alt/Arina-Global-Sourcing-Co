@@ -7,7 +7,7 @@ import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { storageService } from '../../services/storageService';
-import { cadStyleKey, validCadStyleKey, completeCadReport, makeCadSnapshot, loadCadSnapshot, saveCadSnapshot, type StyleCadSnapshot } from '../../services/cad/styleCadSnapshot';
+import { cadStyleKey, validCadStyleKey, completeCadReport, makeCadSnapshot, loadCadSnapshot, saveCadSnapshot, isOutdatedCadSnapshot, type StyleCadSnapshot } from '../../services/cad/styleCadSnapshot';
 import {
   Activity,
   AlertTriangle,
@@ -226,10 +226,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setDxfAuditResult(null);
   };
   const savedForStyle = savedSnapshot && cadStyleKey(savedSnapshot.inputs.styleNumber) === cadStyleKey(styleNumber) ? savedSnapshot : null;
-  const savedReportCurrent = !!savedForStyle && !resultStale && rawPipelineResult?.generatedAt === savedForStyle.report.generatedAt;
+  const savedReportShown = !!savedForStyle && !resultStale && rawPipelineResult?.generatedAt === savedForStyle.report.generatedAt;
+  // A report from an earlier calculation engine stays visible but must be recalculated before reuse.
+  const savedReportOutdated = savedReportShown && !!savedForStyle && isOutdatedCadSnapshot(savedForStyle);
+  const savedReportCurrent = savedReportShown && !savedReportOutdated;
   const restoreSavedProject = (saved: StyleCadSnapshot) => {
     const input = saved.inputs;
     const report = saved.report;
+    const outdated = isOutdatedCadSnapshot(saved);
     setSelectedFamily('All');
     setTemplateId(input.templateId);
     setBuyerName(input.buyerName);
@@ -245,7 +249,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setPiecePlan(input.piecePlan ?? {assignments:{},extras:[]});
     setUseSewFormerAdapter(!!input.useSewFormerResearchAdapter);
     setPreferRemoteVision(!!input.preferRemoteVision);
-    setApprovedByTechnician(report.maturityStatus === 'Production-Approved');
+    setApprovedByTechnician(!outdated && report.maturityStatus === 'Production-Approved');
     setConstructionConfirmed(false);
     setCompareWidths(input.compareMultipleWidths ?? true);
     setDevelopmentMode(report.developmentEstimate ? true : (input.developmentMode ?? true));
@@ -260,10 +264,10 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     setSavedSnapshot(saved);
     setActiveTab('report');
     storageService.setActiveCadStyle(input.styleNumber);
-    setNotice(`Loaded the saved ${report.developmentEstimate ? 'development estimate' : 'consumption report'} for ${input.styleNumber}. No regeneration required. Select Refresh / Edit Inputs to revise it.`);
+    setNotice(outdated ? `The saved report for ${input.styleNumber} was calculated with an earlier marker engine, so its consumption is out of date. Select RECALCULATE CONSUMPTION to update it from the same saved inputs.` : `Loaded the saved ${report.developmentEstimate ? 'development estimate' : 'consumption report'} for ${input.styleNumber}. No regeneration required. Select Refresh / Edit Inputs to revise it.`);
   };
   const handleLoadSaved = async (number = styleNumber, confirmDiscard = false) => {
-    if (confirmDiscard && !savedReportCurrent && !window.confirm('Reload the saved report? Unsaved input changes will be discarded if a saved report exists.')) return;
+    if (confirmDiscard && !savedReportShown && !window.confirm('Reload the saved report? Unsaved input changes will be discarded if a saved report exists.')) return;
     const epoch = ++loadEpoch.current;
     setSnapshotBusy(true);
     setSnapshotError('');
@@ -327,7 +331,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const fashionPlan = useMemo(() => getPanelledTrouserPlan(extraction), [extraction]);
   const isDevelopment = !!fashionPlan && developmentMode;
   const pieceTemplate = fashionPlan ? barrelDevelopmentTemplate(activeTemplate) : activeTemplate;
-  const generateLabel = savedReportCurrent ? 'VIEW SAVED CONSUMPTION REPORT' : fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
+  const generateLabel = savedReportOutdated ? 'RECALCULATE CONSUMPTION' : savedReportCurrent ? 'VIEW SAVED CONSUMPTION REPORT' : fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
   const developmentSummary = pipelineResult?.developmentEstimate;
   const fashionPanel = fashionPlan && (
     <div className="rounded-xl border border-teal-300 bg-white p-4 space-y-3 text-xs">
@@ -707,6 +711,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const handleSyncToCosting = () => {
     if (!pipelineResult || resultStale) return;
+    if (savedReportOutdated) {setNotice('This saved consumption is out of date. Recalculate it before syncing to FOB costing.');return;}
     if (!savedReportCurrent || !completeCadReport(pipelineResult)) {setNotice('Save the completed report for this style before syncing to FOB costing.');return;}
     if(pipelineResult.developmentEstimate){
       try{ sessionStorage.setItem(DEVELOPMENT_FOB_KEY,JSON.stringify(developmentFobHandoff(pipelineResult))); onNavigate?.('fob-costing'); }
@@ -893,7 +898,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         </div>
 
         <div role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs flex flex-wrap gap-x-4 gap-y-1 justify-between">
-          <span className="font-bold text-slate-800">{snapshotBusy ? 'Loading / saving style report…' : savedReportCurrent ? 'Saved report · '+(cloudBacked?'Cloud':'Local') : pendingSnapshot ? 'Report generated · save pending' : savedForStyle ? 'Editing inputs · previous report retained' : 'No saved report loaded'}</span>
+          <span className="font-bold text-slate-800">{snapshotBusy ? 'Loading / saving style report…' : savedReportOutdated ? 'Saved report out of date · recalculate' : savedReportCurrent ? 'Saved report · '+(cloudBacked?'Cloud':'Local') : pendingSnapshot ? 'Report generated · save pending' : savedForStyle ? 'Editing inputs · previous report retained' : 'No saved report loaded'}</span>
           {savedForStyle && <span className="text-slate-600">Style {savedForStyle.inputs.styleNumber} · Last saved {new Date(savedForStyle.savedAt).toLocaleString()} {savedForStyle.report.developmentEstimate?' · Development estimate':''}</span>}
         </div>
         {snapshotError && <div role="alert" className="rounded border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{snapshotError}</div>}
@@ -2605,7 +2610,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     type="button"
                     onClick={handleSyncToCosting}
                     disabled={!savedReportCurrent || !completeCadReport(pipelineResult)}
-                    title={!savedReportCurrent?'Save the report before syncing to costing':undefined}
+                    title={savedReportOutdated?'Recalculate this out-of-date report before syncing to costing':!savedReportCurrent?'Save the report before syncing to costing':undefined}
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />

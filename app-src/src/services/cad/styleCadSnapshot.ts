@@ -2,8 +2,15 @@ import type { RunUniversalPipelineInput } from './universalPipelineService';
 import type { UniversalCadPipelineResult } from './universalCadTypes';
 
 export const MAX_CAD_SNAPSHOT_BYTES = 22_000_000;
+/**
+ * Increase whenever a pattern, marker or consumption correction changes calculated results.
+ * Saved reports from an earlier revision are then flagged for recalculation.
+ * 2: marker pieces aligned to the lengthwise grain (PR #47). Earlier reports carry no revision.
+ */
+export const CAD_ENGINE_REVISION = 2;
 export interface StyleCadSnapshot {
   schemaVersion: 1;
+  engineRevision?: number;
   savedAt: string;
   inputs: RunUniversalPipelineInput;
   report: UniversalCadPipelineResult;
@@ -45,9 +52,13 @@ export function isStyleCadSnapshot(value: unknown, style: string): value is Styl
   } catch { return false; }
 }
 export function makeCadSnapshot(inputs: RunUniversalPipelineInput, report: UniversalCadPipelineResult): StyleCadSnapshot {
-  const snapshot: StyleCadSnapshot = {schemaVersion: 1, savedAt: new Date().toISOString(), inputs, report};
+  const snapshot: StyleCadSnapshot = {schemaVersion: 1, engineRevision: CAD_ENGINE_REVISION, savedAt: new Date().toISOString(), inputs, report};
   if (!isStyleCadSnapshot(snapshot, inputs.styleNumber)) throw new Error('Only a complete consumption report can be saved.');
   return snapshot;
+}
+/** Flat-knit yarn reports have no fabric marker, so marker corrections do not affect them. */
+export function isOutdatedCadSnapshot(snapshot: StyleCadSnapshot): boolean {
+  return snapshot.report.markersByFabric.length > 0 && (snapshot.engineRevision ?? 1) < CAD_ENGINE_REVISION;
 }
 export function matchingCadRevision(existing: StyleCadSnapshot | null, expected: string | null): boolean {
   return (existing?.savedAt ?? null) === expected;

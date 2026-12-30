@@ -233,6 +233,7 @@ export default function App() {
       case 'inquiry-consumption':
         return (
           <InquiryConsumptionManager
+            cloudBacked={runtime === 'worker'}
             onNavigateToCosting={() => setActiveModule('fob-costing')}
             onNavigateToCad={() => setActiveModule('universal-cad')}
           />

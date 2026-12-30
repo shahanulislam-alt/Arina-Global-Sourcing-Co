@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Layers,
@@ -13,12 +13,19 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { DemoBadge } from '../common/DemoBadge';
-import { UNIVERSAL_GARMENT_TEMPLATES } from '../../services/cad/productTaxonomy';
+import { UNIVERSAL_GARMENT_TEMPLATES, findTemplateById } from '../../services/cad/productTaxonomy';
+import type { UniversalCadPipelineResult } from '../../services/cad/universalCadTypes';
+import { CAD_ENGINE_REVISION, loadCadSnapshot, makeCadSnapshot, predatesWastageStandard, saveCadSnapshot } from '../../services/cad/styleCadSnapshot';
+import { DEVELOPMENT_FOB_KEY, developmentFobHandoff } from '../../services/cad/developmentFobBridge';
+import { runDepartmentConsumption, sweaterPanelsFromReport, type DepartmentForm, type SweaterPanels } from '../../services/departmentConsumption';
+import { splitMainFabric } from '../../services/mainFabric';
 import {
+  cadResultToRecord,
+  type ConsumptionDepartment,
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
   listStyleConsumptionRecords,
-  runUniversalCadConsumptionByStyle,
+  normalizeStyleKey,
   saveStyleConsumptionRecord,
   StyleConsumptionRecord,
 } from '../../services/styleConsumptionRegistry';
@@ -35,115 +42,95 @@ const WOVEN_TEMPLATE_OPTIONS = UNIVERSAL_GARMENT_TEMPLATES.filter((t) =>
   ['Light Woven', 'Heavy Woven', 'Denim', 'Outerwear', 'Tailoring'].includes(t.productFamily)
 );
 
-interface CadDeptFormState {
-  styleNumber: string;
-  buyerName: string;
-  templateId: string;
-  orderQuantity: number;
-  fabricName: string;
-  gsm: number;
-  usableWidthInches: number;
-  constructionType: 'Open-Width' | 'Tubular';
-  wastagePct: number;
-  priceUSD: number;
-}
+type CadDeptFormState = DepartmentForm;
 
-function recordToFormState(
-  rec: StyleConsumptionRecord,
-  fallbackTemplateId: string
-): CadDeptFormState {
+const FORM_FIELDS: (keyof CadDeptFormState)[] = ['styleNumber', 'buyerName', 'templateId', 'orderQuantity', 'fabricName', 'gsm', 'usableWidthInches', 'constructionType', 'wastagePct', 'priceUSD'];
+
+function recordToFormState(rec: StyleConsumptionRecord, fallbackTemplateId: string): CadDeptFormState {
   return {
     styleNumber: rec.styleNumber,
-    buyerName: rec.buyerName || 'Arina Sourcing Buyer',
+    buyerName: rec.buyerName || '',
     templateId: rec.templateId || fallbackTemplateId,
-    orderQuantity: rec.orderQuantity || 5000,
+    orderQuantity: rec.orderQuantity || 1,
     fabricName: rec.fabricName,
     gsm: rec.gsm,
     usableWidthInches: rec.usableWidthInches,
     constructionType: rec.constructionType === 'Tubular' ? 'Tubular' : 'Open-Width',
     wastagePct: rec.wastagePct,
-    priceUSD: rec.impliedFabricUnitPriceUSD || 6.5,
+    priceUSD: rec.mainFabricPriceUSD ?? rec.impliedFabricUnitPriceUSD,
   };
 }
 
-function templateToDefaultFormState(
-  templateId: string,
-  dept: 'knit' | 'woven'
-): CadDeptFormState {
-  const tpl =
-    UNIVERSAL_GARMENT_TEMPLATES.find((t) => t.id === templateId) ||
-    UNIVERSAL_GARMENT_TEMPLATES[0];
-  const primary = tpl.defaultFabrics[0];
-  const waste = primary
-    ? Number(
-        (
-          (primary.processWastagePct.knittingOrWeavingPct || 0) +
-          (primary.processWastagePct.dyeingFinishingPct || 0) +
-          (primary.processWastagePct.cuttingRoomEndRemnantPct || 0)
-        ).toFixed(2)
-      )
-    : STANDARD_WASTAGE_PCT[dept === 'knit' ? 'Circular Knit' : 'Woven'];
-
+function emptyFormState(templateId: string, dept: 'knit' | 'woven'): CadDeptFormState {
+  const fabric = findTemplateById(templateId).defaultFabrics[0];
   return {
-    styleNumber: dept === 'knit' ? 'AGS-CAD-2026-TS01' : 'AR-WV-5011',
-    buyerName: dept === 'knit' ? 'H&M Hennes & Mauritz GBC' : 'Next Sourcing Limited',
-    templateId: tpl.id,
-    orderQuantity: 5000,
-    fabricName: primary?.fabrication || tpl.name,
-    gsm: primary?.gsm || (dept === 'knit' ? 180 : 140),
-    usableWidthInches: primary?.usableWidthInches || 58,
-    constructionType: primary?.constructionType || 'Open-Width',
-    wastagePct: waste,
-    priceUSD: primary?.priceUSD || (dept === 'knit' ? 6.8 : 3.9),
+    styleNumber: '',
+    buyerName: '',
+    templateId,
+    orderQuantity: 1000,
+    fabricName: fabric.fabrication,
+    gsm: fabric.gsm,
+    usableWidthInches: fabric.usableWidthInches,
+    constructionType: fabric.constructionType,
+    wastagePct: standardWastage(dept),
+    priceUSD: fabric.priceUSD,
   };
 }
+
+const standardWastage = (dept: 'knit' | 'woven') => STANDARD_WASTAGE_PCT[dept === 'knit' ? 'Circular Knit' : 'Woven'];
+const isOldRecord = (rec: StyleConsumptionRecord) => rec.department !== 'sweater' && (rec.engineRevision ?? 1) < CAD_ENGINE_REVISION;
+
+interface DeptState {
+  form: CadDeptFormState;
+  report: StyleConsumptionRecord | null;
+  /** Full CAD report when the style comes from CAD Studio or was just calculated. */
+  result: UniversalCadPipelineResult | null;
+  /** True when CAD Studio has a saved project for this style. */
+  fromCad: boolean;
+}
+
+function initialDeptState(dept: 'knit' | 'woven'): DeptState {
+  const templateId = dept === 'knit' ? 'tshirt_basic' : 'woven_shirt';
+  const report = getLatestStyleConsumption(dept);
+  if (!report) return { form: emptyFormState(templateId, dept), report: null, result: null, fromCad: false };
+  const form = recordToFormState(report, templateId);
+  return { form: isOldRecord(report) ? { ...form, wastagePct: standardWastage(dept) } : form, report, result: null, fromCad: false };
+}
+
+const EMPTY_SWEATER = {
+  styleRef: '',
+  buyerName: '',
+  gauge: '12GG',
+  yarnCount: '',
+  orderQuantityPcs: 1000,
+  yarnPricePerKgUSD: 0,
+  frontBodyGrams: 0,
+  backBodyGrams: 0,
+  sleevesPairGrams: 0,
+  neckRibGrams: 0,
+  cuffAndBottomRibGrams: 0,
+  wastagePct: STANDARD_WASTAGE_PCT.Knitwear as number,
+};
 
 export const InquiryConsumptionManager: React.FC<{
   onNavigateToCosting?: () => void;
   onNavigateToCad?: () => void;
-}> = ({ onNavigateToCosting, onNavigateToCad }) => {
+  cloudBacked?: boolean;
+}> = ({ onNavigateToCosting, onNavigateToCad, cloudBacked = true }) => {
   const [activeDept, setActiveDept] = useState<'knit' | 'woven' | 'sweater'>('knit');
   const [notification, setNotification] = useState<string | null>(null);
   const [registryRefreshTick, setRegistryRefreshTick] = useState(0);
 
-  // Saved CAD Reports per department
-  const [knitReport, setKnitReport] = useState<StyleConsumptionRecord | null>(() =>
-    getLatestStyleConsumption('knit')
-  );
-  const [wovenReport, setWovenReport] = useState<StyleConsumptionRecord | null>(() =>
-    getLatestStyleConsumption('woven')
-  );
-
-  const [knitForm, setKnitForm] = useState<CadDeptFormState>(() =>
-    knitReport
-      ? recordToFormState(knitReport, 'tshirt_basic')
-      : templateToDefaultFormState('tshirt_basic', 'knit')
-  );
-  const [wovenForm, setWovenForm] = useState<CadDeptFormState>(() =>
-    wovenReport
-      ? recordToFormState(wovenReport, 'woven_shirt')
-      : templateToDefaultFormState('woven_shirt', 'woven')
-  );
+  const [knit, setKnit] = useState<DeptState>(() => initialDeptState('knit'));
+  const [woven, setWoven] = useState<DeptState>(() => initialDeptState('woven'));
+  const setDept = (dept: 'knit' | 'woven', next: DeptState) => (dept === 'knit' ? setKnit : setWoven)(next);
 
   const [isCalculatingCad, setIsCalculatingCad] = useState<'knit' | 'woven' | null>(null);
+  const [isLoadingStyle, setIsLoadingStyle] = useState(false);
+  const [error, setError] = useState('');
 
-  // Load saved reports above. Never run or save sample markers on navigation.
-  // 3. SWEATER DEPT STATE (Only standalone panel/yarn weight calculator per spec)
-  const [sweaterData, setSweaterData] = useState({
-    styleRef: 'AR-SW-3022',
-    buyerName: 'Marks & Spencer PLC',
-    gauge: '12GG',
-    yarnCount: '2/28 Nm 50/50 Cotton/Acrylic',
-    orderQuantityPcs: 4000,
-    yarnPricePerKgUSD: 9.2,
-    frontBodyGrams: 165,
-    backBodyGrams: 155,
-    sleevesPairGrams: 170,
-    neckRibGrams: 28,
-    cuffAndBottomRibGrams: 42,
-    knittingWastagePct: STANDARD_WASTAGE_PCT.Knitwear * 0.6,
-    linkingAndWindingLossPct: STANDARD_WASTAGE_PCT.Knitwear * 0.4,
-  });
+  // Never calculate or save sample figures on navigation.
+  const [sweaterData, setSweaterData] = useState(EMPTY_SWEATER);
 
   const sweaterNetGramsPc =
     sweaterData.frontBodyGrams +
@@ -151,16 +138,15 @@ export const InquiryConsumptionManager: React.FC<{
     sweaterData.sleevesPairGrams +
     sweaterData.neckRibGrams +
     sweaterData.cuffAndBottomRibGrams;
-  const sweaterTotalWastagePct =
-    sweaterData.knittingWastagePct + sweaterData.linkingAndWindingLossPct;
+  const sweaterTotalWastagePct = sweaterData.wastagePct;
   const sweaterGrossGramsPc = sweaterNetGramsPc * (1 + sweaterTotalWastagePct / 100);
   const sweaterNetKgPc = Number((sweaterNetGramsPc / 1000).toFixed(4));
   const sweaterKgPerPc = Number((sweaterGrossGramsPc / 1000).toFixed(4));
-  const sweaterKgPerDoz = Number((sweaterKgPerPc * 12).toFixed(3));
-  const sweaterLbsPerDoz = Number((sweaterKgPerDoz * 2.20462).toFixed(2));
+  const sweaterKgPerDoz = Number((sweaterGrossGramsPc * 12 / 1000).toFixed(3));
+  const sweaterLbsPerDoz = Number((sweaterGrossGramsPc * 12 / 1000 * 2.20462).toFixed(2));
 
   const buildSweaterRecord = (): StyleConsumptionRecord => ({
-    styleNumber: sweaterData.styleRef.trim() || 'AR-SW-3022',
+    styleNumber: sweaterData.styleRef.trim(),
     styleName: `Sweater (${sweaterData.gauge} · ${sweaterData.yarnCount})`,
     buyerName: sweaterData.buyerName,
     department: 'sweater',
@@ -206,17 +192,15 @@ export const InquiryConsumptionManager: React.FC<{
       },
     ],
     sourceEngine: 'Sweater Panel Yarn Engine',
+    sweaterPanels: {
+      frontBodyGrams: sweaterData.frontBodyGrams,
+      backBodyGrams: sweaterData.backBodyGrams,
+      sleevesPairGrams: sweaterData.sleevesPairGrams,
+      neckRibGrams: sweaterData.neckRibGrams,
+      cuffAndBottomRibGrams: sweaterData.cuffAndBottomRibGrams,
+    },
     updatedAt: new Date().toISOString(),
   });
-
-  // Auto-save Sweater consumption by Style No. whenever inputs change on Sweater tab
-  useEffect(() => {
-    if (activeDept === 'sweater' && sweaterData.styleRef.trim()) {
-      saveStyleConsumptionRecord(buildSweaterRecord());
-      setRegistryRefreshTick((t) => t + 1);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDept, sweaterData]);
 
   const savedReportsForDept = useMemo(() => {
     void registryRefreshTick;
@@ -225,78 +209,153 @@ export const InquiryConsumptionManager: React.FC<{
 
   const styleLibraryOptions = useMemo(() => storageService.getStyles(), []);
 
+  const libraryStyles = useMemo(() => {
+    const saved = new Set(savedReportsForDept.map((r) => normalizeStyleKey(r.styleNumber)));
+    return styleLibraryOptions.filter((st) => st.styleNumber?.trim() && !saved.has(normalizeStyleKey(st.styleNumber)));
+  }, [savedReportsForDept, styleLibraryOptions]);
+
   const showNotification = (msg: string) => {
     setNotification(msg);
-    setTimeout(() => setNotification(null), 4000);
+    setTimeout(() => setNotification(null), 6000);
   };
 
-  const handleRunUniversalCadDept = async (dept: 'knit' | 'woven') => {
-    const form = dept === 'knit' ? knitForm : wovenForm;
-    setIsCalculatingCad(dept);
+  const sweaterFromRecord = (rec: StyleConsumptionRecord, panels: SweaterPanels, gauge: string, yarnCount: string) =>
+    setSweaterData({
+      styleRef: rec.styleNumber,
+      buyerName: rec.buyerName,
+      gauge,
+      yarnCount,
+      orderQuantityPcs: rec.orderQuantity || 1,
+      yarnPricePerKgUSD: rec.mainFabricPriceUSD ?? rec.impliedFabricUnitPriceUSD,
+      ...panels,
+      wastagePct: rec.wastagePct,
+    });
+
+  /** Shows a style's actual figures: its CAD Studio project first, otherwise its saved consumption. */
+  const openStyle = async (dept: ConsumptionDepartment, styleNo: string, userAction = true) => {
+    const style = styleNo.trim();
+    if (!style) return;
+    setIsLoadingStyle(true);
+    setError('');
     try {
-      const { record } = await runUniversalCadConsumptionByStyle({
-        ...form,
-        department: dept,
-      });
-      if (dept === 'knit') {
-        setKnitReport(record);
-      } else {
-        setWovenReport(record);
+      const snapshot = await loadCadSnapshot(style, cloudBacked);
+      if (snapshot) {
+        const report = snapshot.report;
+        const rec = cadResultToRecord(report, undefined, snapshot.engineRevision ?? 1);
+        if (rec.department === 'sweater') {
+          const panels = sweaterPanelsFromReport(report);
+          if (panels && report.sweaterYarnSummary) {
+            sweaterFromRecord({ ...rec, wastagePct: predatesWastageStandard(snapshot) ? STANDARD_WASTAGE_PCT.Knitwear : rec.wastagePct }, panels, report.sweaterYarnSummary.gauge, report.sweaterYarnSummary.yarnCount);
+          }
+        } else {
+          const form = recordToFormState(rec, report.styleMeta.templateId);
+          setDept(rec.department, {
+            form: predatesWastageStandard(snapshot) ? { ...form, wastagePct: standardWastage(rec.department) } : form,
+            report: rec, result: report, fromCad: true,
+          });
+        }
+        setActiveDept(rec.department);
+        if (userAction) showNotification(`Loaded ${rec.styleNumber} from CAD Studio${rec.department === dept ? '' : ` in the ${rec.department} department`}.`);
+        return;
       }
+      const rec = getStyleConsumptionByStyleNo(style);
+      if (dept === 'sweater') {
+        if (rec?.department === 'sweater' && rec.sweaterPanels) {
+          const [gauge, ...yarn] = rec.fabricName.split(' · ');
+          sweaterFromRecord(rec, rec.sweaterPanels, gauge, yarn.join(' · '));
+        } else if (userAction) {
+          setSweaterData((prev) => ({ ...EMPTY_SWEATER, styleRef: style, buyerName: rec?.buyerName ?? prev.buyerName }));
+          showNotification(`No panel weights are saved for ${style}. Enter the actual weights.`);
+        }
+        return;
+      }
+      const current = dept === 'knit' ? knit : woven;
+      if (rec && rec.department === dept) {
+        const form = recordToFormState(rec, current.form.templateId);
+        setDept(dept, { form: isOldRecord(rec) ? { ...form, wastagePct: standardWastage(dept) } : form, report: rec, result: null, fromCad: false });
+      } else if (userAction) {
+        const library = styleLibraryOptions.find((st) => normalizeStyleKey(st.styleNumber) === normalizeStyleKey(style));
+        setDept(dept, { form: { ...current.form, styleNumber: style, buyerName: library?.buyerName || current.form.buyerName }, report: null, result: null, fromCad: false });
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load this style.');
+    } finally {
+      setIsLoadingStyle(false);
+    }
+  };
+
+  // Start with the style last used in CAD Studio, so its actual consumption is what appears here.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
+    const active = storageService.getActiveCadStyle() || knit.report?.styleNumber || woven.report?.styleNumber;
+    if (active) void openStyle(knit.report?.styleNumber === active || !woven.report ? 'knit' : 'woven', active, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleRunUniversalCadDept = async (dept: 'knit' | 'woven') => {
+    const { form } = dept === 'knit' ? knit : woven;
+    setIsCalculatingCad(dept);
+    setError('');
+    try {
+      const snapshot = form.styleNumber.trim() ? await loadCadSnapshot(form.styleNumber, cloudBacked) : null;
+      if (snapshot && cadResultToRecord(snapshot.report).department !== dept) {
+        throw new Error(`${form.styleNumber} is saved in CAD Studio under another department. Select it from the list to open it there.`);
+      }
+      const { inputs, result, record } = await runDepartmentConsumption(form, dept, snapshot);
+      // CAD Studio and this screen must hold the same figures for a style.
+      if (snapshot) await saveCadSnapshot(makeCadSnapshot(inputs, result), snapshot.savedAt, cloudBacked);
+      if (!record.isEstimate) saveStyleConsumptionRecord(record);
+      setDept(dept, { form: recordToFormState(record, form.templateId), report: record, result, fromCad: !!snapshot });
       setRegistryRefreshTick((t) => t + 1);
-      showNotification(
-        `Universal AI CAD calculated ${record.styleNumber}: Gross ${
-          dept === 'knit'
-            ? `${record.grossKgPerDzn} KG/Doz`
-            : `${record.grossYardsPerDzn} YDS/Doz (${record.grossKgPerDzn} KG/Doz)`
-        } — automatically linked for FOB Costing.`
-      );
+      showNotification(`Calculated ${record.styleNumber}: ${record.grossConsumptionPerPc} ${record.cadUnit}/pc including ${record.wastagePct}% wastage.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The consumption could not be calculated.');
     } finally {
       setIsCalculatingCad(null);
     }
   };
 
-  const handleSelectSavedStyle = (dept: 'knit' | 'woven', styleNo: string) => {
-    const rec = getStyleConsumptionByStyleNo(styleNo);
-    if (!rec) return;
-    if (dept === 'knit') {
-      setKnitReport(rec);
-      setKnitForm(recordToFormState(rec, 'tshirt_basic'));
-    } else {
-      setWovenReport(rec);
-      setWovenForm(recordToFormState(rec, 'woven_shirt'));
-    }
-    saveStyleConsumptionRecord(rec);
-    showNotification(`Loaded Universal CAD consumption for Style No. ${rec.styleNumber}.`);
+  const reportMatchesForm = ({ form, report }: DeptState) => {
+    if (!report || isOldRecord(report)) return false;
+    const saved = recordToFormState(report, form.templateId);
+    return FORM_FIELDS.every((k) => saved[k] === form[k]);
   };
 
-  const handlePushActiveToCosting = (dept: 'knit' | 'woven' | 'sweater') => {
-    if (dept === 'knit') {
-      if (knitReport) {
-        saveStyleConsumptionRecord(knitReport);
-        showNotification(
-          `Style ${knitReport.styleNumber} (${knitReport.grossKgPerPc} kg/pc · ${knitReport.grossKgPerDzn} kg/doz) auto-applied to FOB Costing.`
-        );
-      }
-    } else if (dept === 'woven') {
-      if (wovenReport) {
-        saveStyleConsumptionRecord(wovenReport);
-        showNotification(
-          `Style ${wovenReport.styleNumber} (${wovenReport.grossYardsPerPc} yds/pc · ${wovenReport.grossYardsPerDzn} yds/doz) auto-applied to FOB Costing.`
-        );
-      }
+  const sweaterProblem = !sweaterData.styleRef.trim() ? 'Enter the style number.'
+    : sweaterNetGramsPc <= 0 ? 'Enter the actual panel weights.'
+    : sweaterData.yarnPricePerKgUSD <= 0 ? 'Enter the yarn price.' : '';
+
+  const handleSaveSweater = () => {
+    if (sweaterProblem) { setError(sweaterProblem); return false; }
+    setError('');
+    const record = saveStyleConsumptionRecord(buildSweaterRecord());
+    setRegistryRefreshTick((t) => t + 1);
+    showNotification(`Saved ${record.styleNumber}: ${sweaterLbsPerDoz} Lbs/Doz (${sweaterKgPerPc} kg/pc).`);
+    return true;
+  };
+
+  const canPush = (dept: ConsumptionDepartment) => dept === 'sweater' ? !sweaterProblem : reportMatchesForm(dept === 'knit' ? knit : woven);
+
+  const handlePushActiveToCosting = (dept: ConsumptionDepartment) => {
+    if (dept === 'sweater') {
+      if (!handleSaveSweater()) return;
     } else {
-      const sw = buildSweaterRecord();
-      saveStyleConsumptionRecord(sw);
-      showNotification(
-        `Style ${sw.styleNumber} (${sweaterLbsPerDoz} Lbs/Doz · ${sweaterKgPerPc} kg/pc) auto-applied to FOB Costing.`
-      );
+      const { report, result } = dept === 'knit' ? knit : woven;
+      if (!report || !canPush(dept)) return;
+      if (report.isEstimate) {
+        if (!result) return;
+        try { sessionStorage.setItem(DEVELOPMENT_FOB_KEY, JSON.stringify(developmentFobHandoff(result))); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Could not open costing.'); return; }
+      } else saveStyleConsumptionRecord(report);
     }
-    if (onNavigateToCosting) onNavigateToCosting();
+    onNavigateToCosting?.();
   };
 
   const handleExportCsv = () => {
     const rows = ['Department,Style No.,Buyer,Engine,Fabric / Yarn,Net/Pc,Gross/Pc,Gross/Doz,Efficiency %,Wastage %'];
+    const knitReport = knit.report, wovenReport = woven.report;
     if (knitReport) {
       rows.push(
         `Knit,"${knitReport.styleNumber}","${knitReport.buyerName}","${knitReport.sourceEngine}","${knitReport.fabricName}",${knitReport.netKgPerPc} KG,${knitReport.grossKgPerPc} KG,${knitReport.grossKgPerDzn} KG,${knitReport.markerEfficiencyPct || 0}%,${knitReport.wastagePct}%`
@@ -307,7 +366,7 @@ export const InquiryConsumptionManager: React.FC<{
         `Woven,"${wovenReport.styleNumber}","${wovenReport.buyerName}","${wovenReport.sourceEngine}","${wovenReport.fabricName}",${wovenReport.netConsumptionPerPc} YDS,${wovenReport.grossYardsPerPc} YDS,${wovenReport.grossYardsPerDzn} YDS,${wovenReport.markerEfficiencyPct || 0}%,${wovenReport.wastagePct}%`
       );
     }
-    rows.push(
+    if (!sweaterProblem) rows.push(
       `Sweater,"${sweaterData.styleRef}","${sweaterData.buyerName}","Sweater Panel Yarn Engine","${sweaterData.gauge} ${sweaterData.yarnCount}",${sweaterNetGramsPc} g,${sweaterKgPerPc} KG,${sweaterKgPerDoz} KG (${sweaterLbsPerDoz} LBS),100%,${sweaterTotalWastagePct}%`
     );
 
@@ -321,11 +380,46 @@ export const InquiryConsumptionManager: React.FC<{
     showNotification(`Inquiry Consumption audit exported for ${activeDept.toUpperCase()} Department.`);
   };
 
+  const renderStylePicker = (dept: ConsumptionDepartment, current: string) => {
+    const listed = [...savedReportsForDept, ...libraryStyles].find((r) => normalizeStyleKey(r.styleNumber) === normalizeStyleKey(current));
+    if (!savedReportsForDept.length && !libraryStyles.length) return null;
+    return (
+    <label className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs font-semibold text-slate-700">
+      Open a style
+      <select
+        value={listed?.styleNumber ?? current.trim()}
+        disabled={isLoadingStyle || isCalculatingCad !== null}
+        onChange={(e) => void openStyle(dept, e.target.value)}
+        className="max-w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
+      >
+        <option value="">-- Select a style --</option>
+        {!listed && current.trim() && <option value={current.trim()}>{current.trim()}</option>}
+        {savedReportsForDept.length > 0 && <optgroup label="Saved consumption">
+          {savedReportsForDept.map((rec) => (
+            <option key={rec.styleNumber} value={rec.styleNumber}>
+              {rec.styleNumber} ({rec.grossConsumptionPerPc} {rec.cadUnit}/pc{isOldRecord(rec) ? ', old' : ''})
+            </option>
+          ))}
+        </optgroup>}
+        {libraryStyles.length > 0 && <optgroup label="Style Library">
+          {libraryStyles.map((st) => <option key={st.id} value={st.styleNumber}>{st.styleNumber} — {st.styleName}</option>)}
+        </optgroup>}
+      </select>
+    </label>
+    );
+  };
+
   const renderCadDepartment = (dept: 'knit' | 'woven') => {
     const isKnit = dept === 'knit';
-    const form = isKnit ? knitForm : wovenForm;
-    const setForm = isKnit ? setKnitForm : setWovenForm;
-    const report = isKnit ? knitReport : wovenReport;
+    const state = isKnit ? knit : woven;
+    const { form, report, fromCad } = state;
+    const setForm = (next: CadDeptFormState) => setDept(dept, { ...state, form: next });
+    const old = !!report && isOldRecord(report);
+    const upToDate = reportMatchesForm(state);
+    const mainLine = report ? splitMainFabric(report.fabricGroups).main : null;
+    const badge = !report ? '' : old ? 'OLD CALCULATION' : !upToDate ? 'INPUTS CHANGED' : report.isEstimate ? 'ESTIMATED MARKER'
+      : report.measurementSource === 'buyer' ? 'BUYER MEASUREMENTS' : 'STANDARD SIZES';
+    const busy = isLoadingStyle || isCalculatingCad !== null;
     const templates = isKnit ? KNIT_TEMPLATE_OPTIONS : WOVEN_TEMPLATE_OPTIONS;
     const accentBorder = isKnit ? 'border-teal-200' : 'border-sky-200';
     const accentBg = isKnit ? 'bg-teal-600 hover:bg-teal-500' : 'bg-sky-600 hover:bg-sky-500';
@@ -344,8 +438,7 @@ export const InquiryConsumptionManager: React.FC<{
                 {isKnit ? 'Knit' : 'Woven'} Consumption Follows Universal AI Apparel CAD Process
               </h2>
               <p className="text-[11px] text-slate-600">
-                Calculations run directly on true mm pattern blocks, graded size ratios, and polygon marker nesting—then auto-feed into{' '}
-                <strong>Costing</strong> whenever matching <strong>Style No.</strong> is selected.
+                Uses the buyer measurements, size ratio and fabrics saved for the style in <strong>CAD Studio</strong>. Without a saved CAD project, the template&apos;s standard sizes are used.
               </p>
             </div>
           </div>
@@ -382,35 +475,7 @@ export const InquiryConsumptionManager: React.FC<{
             </div>
 
             {/* Load Saved CAD Consumption Report by Style No. */}
-            {savedReportsForDept.length > 0 && (
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-700">
-                  Saved CAD Consumption Reports ({savedReportsForDept.length}):
-                </span>
-                <select
-                  value={
-                    savedReportsForDept.some((r) => r.styleNumber === form.styleNumber)
-                      ? form.styleNumber
-                      : ''
-                  }
-                  onChange={(e) => {
-                    if (e.target.value) handleSelectSavedStyle(dept, e.target.value);
-                  }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
-                >
-                  <option value="">-- Select Saved CAD Style No. --</option>
-                  {savedReportsForDept.map((rec) => (
-                    <option key={rec.styleNumber} value={rec.styleNumber}>
-                      {rec.styleNumber} — {rec.productCategory} (
-                      {isKnit
-                        ? `${rec.grossKgPerDzn} KG/Doz`
-                        : `${rec.grossYardsPerDzn} YDS/Doz`}
-                      )
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {renderStylePicker(dept, form.styleNumber)}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
@@ -421,9 +486,12 @@ export const InquiryConsumptionManager: React.FC<{
                   type="text"
                   list={`style-list-${dept}`}
                   value={form.styleNumber}
-                  onChange={(e) => setForm({ ...form, styleNumber: e.target.value })}
+                  onChange={(e) => setDept(dept, { ...state, form: { ...form, styleNumber: e.target.value }, fromCad: false })}
+                  onBlur={(e) => {
+                    if (normalizeStyleKey(e.target.value) !== normalizeStyleKey(report?.styleNumber ?? '')) void openStyle(dept, e.target.value);
+                  }}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 font-bold focus:border-teal-500 focus:outline-none"
-                  placeholder="e.g. AGS-CAD-2026-TS01"
+                  placeholder="Enter the style number"
                 />
                 <datalist id={`style-list-${dept}`}>
                   {styleLibraryOptions.map((st) => (
@@ -450,6 +518,8 @@ export const InquiryConsumptionManager: React.FC<{
                 </label>
                 <select
                   value={form.templateId}
+                  disabled={fromCad}
+                  title={fromCad ? 'Set in CAD Studio for this style' : undefined}
                   onChange={(e) => {
                     const tpl = templates.find((t) => t.id === e.target.value);
                     const p = tpl?.defaultFabrics[0];
@@ -558,7 +628,7 @@ export const InquiryConsumptionManager: React.FC<{
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Fabric Price ($/{isKnit ? 'Kg' : 'Yd'})
+                  Shell Fabric Price ($/{isKnit ? 'Kg' : 'Yd'})
                 </label>
                 <input
                   type="number"
@@ -572,11 +642,11 @@ export const InquiryConsumptionManager: React.FC<{
 
             <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
               <span className="text-[11px] text-slate-500">
-                Uses actual pattern drafting + polygon marker optimization from Universal AI CAD.
+                {fromCad ? 'Measurements and size ratio come from this style in CAD Studio. Saving here updates CAD Studio too.' : 'No CAD project found for this style: standard template sizes will be used.'}
               </span>
               <button
                 type="button"
-                disabled={isCalculatingCad === dept}
+                disabled={busy}
                 onClick={() => void handleRunUniversalCadDept(dept)}
                 className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors ${accentBg} disabled:opacity-60`}
               >
@@ -586,7 +656,7 @@ export const InquiryConsumptionManager: React.FC<{
                 <span>
                   {isCalculatingCad === dept
                     ? 'Running Universal CAD Marker...'
-                    : 'Run Universal CAD Consumption & Save by Style No.'}
+                    : 'Calculate & Save by Style No.'}
                 </span>
               </button>
             </div>
@@ -601,16 +671,22 @@ export const InquiryConsumptionManager: React.FC<{
                 <span className={`text-xs font-bold uppercase tracking-wider ${accentText}`}>
                   {isKnit ? 'Knit' : 'Woven'} CAD Consumption
                 </span>
-                <span className="rounded bg-[#13291F] text-[#c7ed45] font-mono text-[10px] px-2 py-0.5 font-bold">
-                  CAD VALIDATED
-                </span>
+                {badge && <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${upToDate && report?.measurementSource === 'buyer' && !report.isEstimate ? 'bg-emerald-800 text-white' : 'bg-amber-100 text-amber-900'}`}>
+                  {badge}
+                </span>}
               </div>
 
               {report ? (
                 <div className="space-y-2.5 pt-3">
+                  {(old || !upToDate) && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs font-semibold text-amber-900">
+                    {old ? 'These figures are from an old calculation.' : 'Inputs changed since this result.'} Select Calculate &amp; Save to update them.
+                  </p>}
+                  {upToDate && report.measurementSource === 'standard' && <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                    Based on the template&apos;s standard sizes, not your buyer&apos;s measurement chart. For the actual consumption, add the chart to this style in CAD Studio.
+                  </p>}
                   <div className="bg-white p-3 rounded-lg border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                      {isKnit ? 'Gross KG per Dozen' : 'Gross Yards per Dozen'}
+                      {isKnit ? 'Total KG per Dozen (all fabrics)' : `${mainLine?.role ?? 'Shell'} Yards per Dozen`}
                     </span>
                     <div className="flex items-baseline gap-1.5 mt-0.5">
                       <span className="text-2xl font-black text-slate-900">
@@ -623,7 +699,7 @@ export const InquiryConsumptionManager: React.FC<{
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {isKnit
                         ? `Net: ${report.netKgPerDzn} kg/dzn (${report.netKgPerPc} kg/pc)`
-                        : `Also: ${report.grossMetresPerDzn} m/dzn · ${report.grossKgPerDzn} kg/dzn`}
+                        : `Also: ${report.grossMetresPerDzn} m/dzn · ${mainLine?.grossKgPerDzn ?? report.grossKgPerDzn} kg/dzn`}
                     </p>
                   </div>
 
@@ -636,7 +712,7 @@ export const InquiryConsumptionManager: React.FC<{
                         {report.grossConsumptionPerPc}
                       </span>
                       <span className="text-xs font-semibold text-slate-600">
-                        {report.cadUnit.toUpperCase()} / PC (Net: {report.netConsumptionPerPc})
+                        {report.cadUnit.toUpperCase()} / PC · without wastage {report.netConsumptionPerPc}
                       </span>
                     </div>
                   </div>
@@ -658,6 +734,10 @@ export const InquiryConsumptionManager: React.FC<{
                         ${report.fabricCostPerPcUSD.toFixed(3)} (${report.fabricCostPerDznUSD.toFixed(2)}/dzn)
                       </span>
                     </div>
+                    {(report.otherFabricsCostPerPcUSD ?? 0) > 0 && <div className="flex justify-between text-slate-600">
+                      <span>Other fabrics, included in cost:</span>
+                      <span className="font-semibold text-slate-800">${report.otherFabricsCostPerPcUSD!.toFixed(3)}</span>
+                    </div>}
                     <div className="flex justify-between text-slate-600 border-t border-slate-100 pt-1">
                       <span>Order Total ({report.orderQuantity.toLocaleString()} pcs):</span>
                       <span className="font-black text-slate-900">
@@ -677,11 +757,11 @@ export const InquiryConsumptionManager: React.FC<{
 
             <button
               type="button"
-              disabled={!report}
+              disabled={!upToDate || busy}
               onClick={() => handlePushActiveToCosting(dept)}
               className={`w-full rounded-lg py-2.5 text-xs font-bold text-white shadow-xs transition-colors text-center ${accentBg} disabled:opacity-50`}
             >
-              Auto-Input into FOB Costing ({report?.styleNumber || form.styleNumber})
+              Send to FOB Costing{report ? ` (${report.styleNumber})` : ''}
             </button>
           </div>
         </div>
@@ -699,7 +779,7 @@ export const InquiryConsumptionManager: React.FC<{
                 </p>
               </div>
               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-bold text-emerald-800">
-                Auto-Linked to FOB Costing by Style No.
+                Each fabric is bought separately
               </span>
             </div>
 
@@ -767,7 +847,7 @@ export const InquiryConsumptionManager: React.FC<{
                   <DemoBadge label="CAD & COSTING AUTO-SYNC" />
                 </div>
                 <p className="text-xs text-slate-500">
-                  Knit & Woven consumption follow the Universal AI Apparel CAD engine; Sweater uses panel gauge yarn weights—all auto-sync to Costing by Style No.
+                  Knit and Woven use each style&apos;s CAD Studio measurements; Sweater uses actual panel weights.
                 </p>
               </div>
             </div>
@@ -785,7 +865,8 @@ export const InquiryConsumptionManager: React.FC<{
             {onNavigateToCosting && (
               <button
                 onClick={() => handlePushActiveToCosting(activeDept)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f1c3f] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-colors"
+                disabled={!canPush(activeDept) || isLoadingStyle || isCalculatingCad !== null}
+                className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-1.5 rounded-lg bg-[#0f1c3f] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition-colors"
               >
                 <span>Push to FOB Costing</span>
                 <ArrowRight className="h-4 w-4 text-teal-400" />
@@ -806,6 +887,9 @@ export const InquiryConsumptionManager: React.FC<{
           </div>
         )}
       </div>
+
+      {error && <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800">{error}</p>}
+      {isLoadingStyle && <p role="status" className="text-xs text-slate-600">Loading the style&apos;s CAD report…</p>}
 
       {/* Department Selector Tabs */}
       <div className="flex items-center border-b border-slate-200 bg-white px-4 rounded-t-xl gap-2 overflow-x-auto">
@@ -862,9 +946,11 @@ export const InquiryConsumptionManager: React.FC<{
                 <span>Fully-Fashioned Sweater Panel Weight Breakdown</span>
               </h2>
               <span className="text-[11px] font-mono text-amber-700 font-bold bg-amber-50 px-2.5 py-0.5 rounded">
-                Panels Grams + Knitting & Linking Waste % = Lbs/Dozen (Auto-Syncs by Style No.)
+                Actual panel grams + wastage % = Lbs/Dozen
               </span>
             </div>
+
+            {renderStylePicker('sweater', sweaterData.styleRef)}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
@@ -1016,15 +1102,8 @@ export const InquiryConsumptionManager: React.FC<{
                 <label className="block font-semibold text-slate-700 mb-1">Knitwear Wastage % <span className="font-normal text-slate-500">(standard {STANDARD_WASTAGE_PCT.Knitwear}%)</span></label>
                 <input
                   type="number"
-                  value={Number((sweaterData.knittingWastagePct + sweaterData.linkingAndWindingLossPct).toFixed(2))}
-                  onChange={(e) => {
-                    const total = parseFloat(e.target.value) || 0;
-                    setSweaterData({
-                      ...sweaterData,
-                      knittingWastagePct: total * 0.6,
-                      linkingAndWindingLossPct: total * 0.4,
-                    });
-                  }}
+                  value={sweaterData.wastagePct}
+                  onChange={(e) => setSweaterData({ ...sweaterData, wastagePct: Math.min(50, Math.max(0, parseFloat(e.target.value) || 0)) })}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 font-bold text-amber-700 focus:border-amber-500 focus:outline-none"
                 />
               </div>
@@ -1080,10 +1159,13 @@ export const InquiryConsumptionManager: React.FC<{
 
             <button
               onClick={() => handlePushActiveToCosting('sweater')}
-              className="w-full rounded-lg bg-amber-600 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-amber-500 transition-colors text-center"
+              disabled={!!sweaterProblem}
+              className="disabled:cursor-not-allowed disabled:opacity-50 w-full rounded-lg bg-amber-600 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-amber-500 transition-colors text-center"
             >
-              Auto-Input into FOB Costing ({sweaterData.styleRef})
+              Save &amp; Send to FOB Costing
             </button>
+            <button type="button" onClick={handleSaveSweater} disabled={!!sweaterProblem} className="w-full rounded-lg border border-amber-600 bg-white py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50">Save by Style No.</button>
+            {sweaterProblem && <p className="text-xs text-amber-900">{sweaterProblem}</p>}
           </div>
         </div>
       )}

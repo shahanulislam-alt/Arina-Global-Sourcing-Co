@@ -1,12 +1,13 @@
 import {
   ExtractedPomRow,
-  FabricGroupSpec,
   MeasurementExtractionResult,
   UniversalCadPipelineResult,
   UniversalProductFamily,
 } from './cad/universalCadTypes';
 import { findTemplateById } from './cad/productTaxonomy';
-import { executeUniversalCadPipeline } from './cad/universalPipelineService';
+import { CAD_ENGINE_REVISION } from './cad/styleCadSnapshot';
+import { splitMainFabric } from './mainFabric';
+import { totalFabricWastagePct } from './wastagePolicy';
 
 export type ConsumptionDepartment = 'knit' | 'woven' | 'sweater';
 export type RegistryConstructionType = 'Open-Width' | 'Tubular' | 'Flat Knit';
@@ -62,6 +63,39 @@ export interface StyleConsumptionRecord {
   fabricGroups: FabricGroupSummaryLine[];
   sourceEngine: 'Universal AI CAD Engine' | 'Sweater Panel Yarn Engine';
   updatedAt: string;
+  /** Cost of fabrics other than the main one. Consumption × unit price + this = fabric cost per piece. */
+  otherFabricsCostPerPcUSD?: number;
+  mainFabricPriceUSD?: number;
+  /** Missing on records from before the marker corrections. */
+  engineRevision?: number;
+  measurementSource?: 'buyer' | 'standard';
+  isEstimate?: boolean;
+  sweaterPanels?: { frontBodyGrams: number; backBodyGrams: number; sleevesPairGrams: number; neckRibGrams: number; cuffAndBottomRibGrams: number };
+}
+
+/**
+ * Length-based records hold the main fabric only. Older records added the yards of every fabric together;
+ * their per-fabric lines are intact, so the correct figures are rebuilt from those.
+ */
+export function normalizeConsumptionRecord(record: StyleConsumptionRecord): StyleConsumptionRecord {
+  if (record.cadUnit !== 'yards' || !Array.isArray(record.fabricGroups)) return record;
+  const { main, othersCostPerPcUSD } = splitMainFabric(record.fabricGroups);
+  if (!main) return record;
+  const gross = main.grossYardsPerPc;
+  const price = Number((main.fabricCostPerPcUSD / gross).toFixed(3));
+  return {
+    ...record,
+    netConsumptionPerPc: main.netYardsPerPc,
+    grossConsumptionPerPc: gross,
+    grossYardsPerPc: gross,
+    grossYardsPerDzn: main.grossYardsPerDzn,
+    grossMetresPerPc: Number((gross * 0.9144).toFixed(4)),
+    grossMetresPerDzn: Number((gross * 0.9144 * 12).toFixed(3)),
+    impliedFabricUnitPriceUSD: price,
+    mainFabricPriceUSD: record.mainFabricPriceUSD ?? price,
+    otherFabricsCostPerPcUSD: othersCostPerPcUSD,
+    totalOrderGrossYards: Number((gross * record.orderQuantity).toFixed(1)),
+  };
 }
 
 const STYLE_CONSUMPTION_STORAGE_KEY = 'arina_style_consumption_reports_v1';
@@ -164,7 +198,10 @@ function readRegistryMap(): Record<string, StyleConsumptionRecord> {
     const raw = getStorageAdapter().getItem(STYLE_CONSUMPTION_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, StyleConsumptionRecord>) : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, StyleConsumptionRecord>).map(([key, record]) => [key, normalizeConsumptionRecord(record)])
+    );
   } catch {
     return {};
   }
@@ -222,11 +259,20 @@ export function saveStyleConsumptionFromCadResult(
   departmentOverride?: 'knit' | 'woven'
 ): StyleConsumptionRecord {
   if(result.developmentEstimate) throw new Error('Development estimates cannot enter the verified consumption registry. Use the separate draft FOB handoff.');
+  return saveStyleConsumptionRecord(cadResultToRecord(result, departmentOverride));
+}
+
+/** Builds the department and costing record for a CAD report without saving it. */
+export function cadResultToRecord(
+  result: UniversalCadPipelineResult,
+  departmentOverride?: 'knit' | 'woven',
+  engineRevision: number | undefined = CAD_ENGINE_REVISION
+): StyleConsumptionRecord {
   const dept =
     departmentOverride || inferDepartmentFromProductFamily(result.styleMeta.productFamily);
   const cadUnit: 'kg' | 'yards' = dept === 'woven' ? 'yards' : 'kg';
-  const primaryFabric = result.fabrics[0];
-  const primaryMarker = result.markersByFabric[0];
+  const primaryFabric = result.fabrics.find((f) => f.role === 'Shell') ?? result.fabrics[0];
+  const primaryMarker = result.markersByFabric.find((m) => m.fabricGroupId === primaryFabric?.id) ?? result.markersByFabric[0];
   const avgEfficiency =
     result.consumptionByFabric.length > 0
       ? result.consumptionByFabric.reduce((s, c) => s + c.markerEfficiencyPct, 0) /
@@ -243,14 +289,13 @@ export function saveStyleConsumptionFromCadResult(
     cadUnit === 'yards' ? Number(netYardsPerPc.toFixed(4)) : result.totals.netKgPerPc;
   const impliedUnitPrice =
     grossConsumptionPerPc > 0
-      ? Number((result.totals.totalFabricCostPerPcUSD / grossConsumptionPerPc).toFixed(2))
+      ? Number((result.totals.totalFabricCostPerPcUSD / grossConsumptionPerPc).toFixed(4))
       : primaryFabric?.priceUSD || 0;
 
-  const primaryWastagePct = primaryFabric
-    ? (primaryFabric.processWastagePct.knittingOrWeavingPct || 0) +
-      (primaryFabric.processWastagePct.dyeingFinishingPct || 0) +
-      (primaryFabric.processWastagePct.cuttingRoomEndRemnantPct || 0)
-    : 5.5;
+  const primaryWastagePct = primaryFabric ? totalFabricWastagePct(primaryFabric) : 0;
+  const primaryLine = result.consumptionByFabric.find((c) => c.fabricGroupId === primaryFabric?.id);
+  const priceInCadUnit = primaryFabric?.priceUnit === (cadUnit === 'yards' ? 'yard' : 'kg');
+  const primaryUsage = (cadUnit === 'yards' ? primaryLine?.grossYardsPerPc : primaryLine?.grossKgPerPc) ?? 0;
 
   const fabricGroups: FabricGroupSummaryLine[] = result.consumptionByFabric.map((c) => {
     const netYdsPc = c.netYardsPerPc ?? 0;
@@ -306,9 +351,16 @@ export function saveStyleConsumptionFromCadResult(
     fabricGroups,
     sourceEngine: 'Universal AI CAD Engine',
     updatedAt: result.generatedAt || new Date().toISOString(),
+    otherFabricsCostPerPcUSD: 0,
+    mainFabricPriceUSD: priceInCadUnit || !primaryLine || primaryUsage <= 0
+      ? primaryFabric?.priceUSD ?? 0
+      : Number((primaryLine.fabricCostPerPcUSD / primaryUsage).toFixed(3)),
+    engineRevision,
+    measurementSource: /_Standard_Spec\.xlsx$/i.test(result.measurementExtraction.sourceFileName) ? 'standard' : 'buyer',
+    isEstimate: !!result.developmentEstimate,
   };
 
-  return saveStyleConsumptionRecord(record);
+  return normalizeConsumptionRecord(record);
 }
 
 export function getStyleConsumptionByStyleNo(
@@ -333,71 +385,4 @@ export function getLatestStyleConsumption(
   department?: ConsumptionDepartment
 ): StyleConsumptionRecord | null {
   return listStyleConsumptionRecords(department)[0] || null;
-}
-
-export interface QuickUniversalCadRunParams {
-  styleNumber: string;
-  buyerName: string;
-  templateId: string;
-  orderQuantity: number;
-  department: 'knit' | 'woven';
-  fabricName?: string;
-  gsm?: number;
-  usableWidthInches?: number;
-  constructionType?: 'Open-Width' | 'Tubular';
-  wastagePct?: number;
-  priceUSD?: number;
-}
-
-export async function runUniversalCadConsumptionByStyle(
-  params: QuickUniversalCadRunParams
-): Promise<{ result: UniversalCadPipelineResult; record: StyleConsumptionRecord }> {
-  const tpl = findTemplateById(params.templateId);
-  const extraction = templateToInitialExtraction(params.templateId);
-
-  const fabrics: FabricGroupSpec[] = tpl.defaultFabrics.map((f, idx) => {
-    if (idx !== 0) return { ...f, processWastagePct: { ...f.processWastagePct } };
-    const totalWastage =
-      typeof params.wastagePct === 'number' && params.wastagePct >= 0
-        ? params.wastagePct
-        : (f.processWastagePct.knittingOrWeavingPct || 0) +
-          (f.processWastagePct.dyeingFinishingPct || 0) +
-          (f.processWastagePct.cuttingRoomEndRemnantPct || 0);
-
-    return {
-      ...f,
-      fabrication: params.fabricName?.trim() || f.fabrication,
-      gsm: params.gsm && params.gsm > 0 ? params.gsm : f.gsm,
-      usableWidthInches:
-        params.usableWidthInches && params.usableWidthInches > 0
-          ? params.usableWidthInches
-          : f.usableWidthInches,
-      constructionType: params.constructionType || f.constructionType,
-      priceUnit: params.department === 'woven' ? 'yard' : f.priceUnit,
-      priceUSD: params.priceUSD && params.priceUSD > 0 ? params.priceUSD : f.priceUSD,
-      processWastagePct: {
-        knittingOrWeavingPct: Number((totalWastage * 0.35).toFixed(2)),
-        dyeingFinishingPct: Number((totalWastage * 0.4).toFixed(2)),
-        cuttingRoomEndRemnantPct: Number((totalWastage * 0.25).toFixed(2)),
-      },
-    };
-  });
-
-  const result = await executeUniversalCadPipeline({
-    buyerName: params.buyerName || 'Arina Sourcing Buyer',
-    styleNumber: params.styleNumber.trim(),
-    productDescription: tpl.name,
-    season: 'SS27',
-    templateId: tpl.id,
-    orderQuantity: Math.max(1, params.orderQuantity || 3000),
-    images: [],
-    measurementExtraction: extraction,
-    fabrics,
-    sizeRatios: { ...tpl.defaultSizeRatios },
-    approvedByTechnician: true,
-    compareMultipleWidths: false,
-  });
-
-  const record = saveStyleConsumptionFromCadResult(result, params.department);
-  return { result, record };
 }

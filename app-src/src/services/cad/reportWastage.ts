@@ -1,6 +1,7 @@
 import type { FabricGroupConsumptionResult, SweaterYarnConsumptionSummary, UniversalCadPipelineResult } from './universalCadTypes';
 import { calculateFabricGroupConsumption, calculateSweaterYarnConsumption } from './universalConsumptionEngine';
 import { findTemplateById } from './productTaxonomy';
+import { splitMainFabric } from '../mainFabric';
 import { totalFabricWastagePct, withFabricWastage } from '../wastagePolicy';
 
 type ReportTotals = UniversalCadPipelineResult['totals'];
@@ -51,6 +52,11 @@ export function reportNetConsumption(report: UniversalCadPipelineResult): { yard
     metresPerPc: Number(report.consumptionByFabric.reduce((s, c) => s + c.netMetresPerPc, 0).toFixed(4)),
     kgPerPc: report.totals.netKgPerPc,
   };
+}
+
+/** Length consumption of the main fabric, with the other fabrics kept separate. */
+export function reportMainFabric(report: UniversalCadPipelineResult) {
+  return splitMainFabric(report.consumptionByFabric.map((c) => ({ ...c, role: c.fabricRole })));
 }
 
 /** Recalculates a finished report at another wastage. The patterns and markers do not change. */

@@ -4,13 +4,21 @@ import {
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
   listStyleConsumptionRecords,
-  runUniversalCadConsumptionByStyle,
   saveStyleConsumptionRecord,
 } from '../src/services/styleConsumptionRegistry.ts';
+import { runDepartmentConsumption } from '../src/services/departmentConsumption.ts';
+import { findTemplateById } from '../src/services/cad/productTaxonomy.ts';
+
+async function runAndSave({ department, ...params }) {
+  const f = findTemplateById(params.templateId).defaultFabrics[0];
+  const out = await runDepartmentConsumption({ fabricName: f.fabrication, gsm: f.gsm, usableWidthInches: f.usableWidthInches,
+    constructionType: f.constructionType, wastagePct: 8, priceUSD: f.priceUSD, ...params }, department, null);
+  return { ...out, record: saveStyleConsumptionRecord(out.record) };
+}
 
 test('Knit and Woven Inquiry Consumption run Universal AI CAD Engine and auto-register by Style No.', async () => {
 
-  const knitOut = await runUniversalCadConsumptionByStyle({
+  const knitOut = await runAndSave({
     styleNumber: 'ST-KNIT-901',
     buyerName: 'Test Knit Buyer',
     templateId: 'tshirt_basic',
@@ -25,7 +33,7 @@ test('Knit and Woven Inquiry Consumption run Universal AI CAD Engine and auto-re
   assert.ok(knitOut.record.grossKgPerPc > knitOut.record.netKgPerPc);
   assert.ok(knitOut.record.fabricGroups.length >= 2);
 
-  const wovenOut = await runUniversalCadConsumptionByStyle({
+  const wovenOut = await runAndSave({
     styleNumber: 'ST-WOVEN-902',
     buyerName: 'Test Woven Buyer',
     templateId: 'woven_shirt',

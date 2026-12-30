@@ -221,6 +221,7 @@ export function saveStyleConsumptionFromCadResult(
   result: UniversalCadPipelineResult,
   departmentOverride?: 'knit' | 'woven'
 ): StyleConsumptionRecord {
+  if(result.developmentEstimate) throw new Error('Development estimates cannot enter the verified consumption registry. Use the separate draft FOB handoff.');
   const dept =
     departmentOverride || inferDepartmentFromProductFamily(result.styleMeta.productFamily);
   const cadUnit: 'kg' | 'yards' = dept === 'woven' ? 'yards' : 'kg';

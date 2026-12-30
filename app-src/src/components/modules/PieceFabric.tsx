@@ -42,17 +42,17 @@ export function PieceReport({result}:{result:UniversalCadPipelineResult}){
   const headings=['Part','Cuts/pc','Quality','GSM','Cut m²/pc','Share %','Unit','Gross/pc','Gross/dz','Order','USD/pc'];
   const values=rows.map(r=>[r.name,r.qty,r.role+' · '+r.quality,r.gsm,r.area.toFixed(5),(100*r.share).toFixed(2),r.unit,r.pc.toFixed(5),r.dozen.toFixed(4),r.order.toFixed(3),r.cost.toFixed(4)]);
   function download(){
-    const csv=[headings,...values].map(row=>row.map(v=>{
+    const csv=[...(result.developmentEstimate?[['DEVELOPMENT ESTIMATE ONLY — NOT FOR BULK CUTTING OR BOOKING']]:[]),headings,...values].map(row=>row.map(v=>{
       const s=String(v);
       return '"'+(/^[\s]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"';
     }).join(',')).join('\r\n');
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
-    a.download=result.styleMeta.styleNumber+'-part-usage.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    a.download=result.styleMeta.styleNumber+(result.developmentEstimate?'-DEVELOPMENT':'')+'-part-usage.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
   return <section className="overflow-auto bg-white rounded-xl p-4 border text-xs space-y-3">
     <button onClick={download} className="float-right rounded bg-teal-800 px-3 py-2 text-white">Download parts CSV</button>
-    <h3 className="font-bold text-base">Consumption by garment part</h3>
+    <h3 className="font-bold text-base">{result.developmentEstimate?'Estimated consumption by garment part':'Consumption by garment part'}</h3>
     <p>Cut area uses the marker size ratio. Gross usage and cost allocate each quality’s marker losses by cut area. Purchased sets are listed separately in fabric totals. Values are rounded.</p>
     <table className="w-full text-right whitespace-nowrap"><thead className="bg-slate-900 text-white"><tr>{headings.map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
     <tbody>{values.map((row,i)=><tr key={i} className="border-b">{row.map((v,j)=><td key={j} className="p-2">{v}</td>)}</tr>)}</tbody></table>

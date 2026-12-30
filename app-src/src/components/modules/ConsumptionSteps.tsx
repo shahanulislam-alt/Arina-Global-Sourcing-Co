@@ -2,20 +2,18 @@ import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { UniversalCadPipelineResult } from '../../services/cad/universalCadTypes';
 import { reportNetConsumption } from '../../services/cad/reportWastage';
-import type { WastageCategory } from '../../services/wastagePolicy';
-import { WastagePanel } from '../common/WastagePanel';
+import { WastageInput } from '../common/WastageInput';
 
 /** Marker consumption without wastage → wastage % by product → final consumption for costing. */
 export const ConsumptionSteps: React.FC<{
   report: UniversalCadPipelineResult;
-  category: WastageCategory;
   pct: number | null;
   outdated: boolean;
   unsaved: boolean;
-  onChange: (category: WastageCategory, pct: number) => void;
+  onChange: (pct: number) => void;
   onSave: () => void;
   onRecalculate: () => void;
-}> = ({ report, category, pct, outdated, unsaved, onChange, onSave, onRecalculate }) => {
+}> = ({ report, pct, outdated, unsaved, onChange, onSave, onRecalculate }) => {
   const net = reportNetConsumption(report);
   const t = report.totals;
   // Cut fabric bought by length is shown in yards first; knits and yarn in kg first.
@@ -37,17 +35,17 @@ export const ConsumptionSteps: React.FC<{
           </button>
         </div>
       )}
-      <div className="grid gap-3 lg:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-3">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
           <span className="block text-xs font-bold text-slate-700">1. Without wastage</span>
           <strong data-testid="net-consumption" className="block font-mono text-xl text-slate-900">{byLength ? `${net.yardsPerPc} yds` : `${net.kgPerPc} kg`}</strong>
           <span className="block text-xs text-slate-600">per piece · {byLength ? `${(net.yardsPerPc * 12).toFixed(3)} yds/dzn` : `${t.netKgPerDzn} kg/dzn`}</span>
           <span className="block text-xs text-slate-600">{line(net.yardsPerPc, net.metresPerPc, net.kgPerPc)}</span>
         </div>
-        <div className="lg:col-span-2">
+        <div className="rounded-lg border border-teal-200 bg-teal-50/50 p-3">
           <span className="mb-1 block text-xs font-bold text-slate-700">2. Add wastage</span>
-          <WastagePanel category={category} pct={pct} disabled={outdated} onChange={onChange}
-            note={pct === null ? 'Fabrics use different rates. Choose a category or enter one rate for all.' : `Wastage adds ${added} per piece.`} />
+          <WastageInput pct={pct} disabled={outdated} onChange={onChange}
+            note={pct === null ? 'Fabrics use different rates. Enter one rate for all.' : `Wastage adds ${added} per piece.`} />
         </div>
         <div className="rounded-lg border border-teal-700 bg-teal-700 p-3 text-white">
           <span className="block text-xs font-bold">3. Final consumption</span>

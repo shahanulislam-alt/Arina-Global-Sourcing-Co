@@ -1,7 +1,7 @@
 import {PieceEditor,PieceReport} from './PieceFabric';
 import { ConsumptionSteps } from './ConsumptionSteps';
 import { applyReportWastage } from '../../services/cad/reportWastage';
-import { STANDARD_WASTAGE_PCT, totalFabricWastagePct, wastageCategoryForTemplate, withFabricWastage, type WastageCategory } from '../../services/wastagePolicy';
+import { STANDARD_WASTAGE_PCT, totalFabricWastagePct, wastageCategoryForTemplate, withFabricWastage } from '../../services/wastagePolicy';
 import { getPanelledTrouserPlan } from '../../services/cad/fashionPatternPlan';
 import { barrelDevelopmentTemplate } from '../../services/cad/barrelDevelopment';
 import { DEVELOPMENT_FOB_KEY, developmentFobHandoff } from '../../services/cad/developmentFobBridge';
@@ -189,9 +189,6 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     ...(savedCatalog ? Object.fromEntries(initialChart.sizeColumns.map(size=>[size,size===initialChart.baseSize?3:1])) : initialTemplate.defaultSizeRatios),
   }));
 
-  // null follows the selected garment template.
-  const [wastageOverride, setWastageOverride] = useState<WastageCategory | null>(null);
-
   // Pattern Master Controls
   const [manualAdjustments, setManualAdjustments] = useState<PatternManualAdjustment[]>([]);
   const [piecePlan,setPiecePlan]=useState<PiecePlan>({assignments:{},extras:[]});
@@ -211,7 +208,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   // Preserve the old geometry preview only while editing manual pattern adjustments. Never export/sync it.
   const calculatedResult = resultStale && activeTab !== 'patterns' ? null : rawPipelineResult;
   // Wastage typed in the report. Applies only to the report it was entered on, until saved.
-  const [wastageDraft, setWastageDraft] = useState<{ generatedAt: string; category: WastageCategory; pct: number } | null>(null);
+  const [wastageDraft, setWastageDraft] = useState<{ generatedAt: string; pct: number } | null>(null);
   const activeWastageDraft = calculatedResult && wastageDraft?.generatedAt === calculatedResult.generatedAt ? wastageDraft : null;
   const pipelineResult = useMemo(
     () => calculatedResult && activeWastageDraft ? applyReportWastage(calculatedResult, activeWastageDraft.pct) : calculatedResult,
@@ -256,8 +253,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     writeQuantity(input.orderQuantity);
     setImages(input.images);
     writeExtraction(input.measurementExtraction);
-    const savedCategory = input.wastageCategory ?? wastageCategoryForTemplate(findTemplateById(input.templateId));
-    setWastageOverride(savedCategory);
+    const savedCategory = wastageCategoryForTemplate(findTemplateById(input.templateId));
     writeFabrics(predatesWastageStandard(saved) ? input.fabrics.map(f => withFabricWastage(f, STANDARD_WASTAGE_PCT[savedCategory])) : input.fabrics);
     writeRatios(input.sizeRatios);
     setManualAdjustments(input.manualAdjustments ?? []);
@@ -345,11 +341,10 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const activeTemplate = useMemo(() => findTemplateById(templateId), [templateId]);
   const fashionPlan = useMemo(() => getPanelledTrouserPlan(extraction), [extraction]);
   const isDevelopment = !!fashionPlan && developmentMode;
-  const wastageCategory = wastageOverride ?? wastageCategoryForTemplate(activeTemplate);
   const fabricWastageRates = [...new Set(fabrics.map(totalFabricWastagePct))];
   const reportWastageRates = pipelineResult ? [...new Set(pipelineResult.fabrics.map(totalFabricWastagePct))] : [];
-  const handleReportWastageChange = (category: WastageCategory, pct: number) => {
-    if (calculatedResult) setWastageDraft({ generatedAt: calculatedResult.generatedAt, category, pct });
+  const handleReportWastageChange = (pct: number) => {
+    if (calculatedResult) setWastageDraft({ generatedAt: calculatedResult.generatedAt, pct });
   };
   /** Saves the wastage entered in the report. Returns the saved report, or null when saving failed. */
   const saveReportWastage = async (): Promise<UniversalCadPipelineResult | null> => {
@@ -358,9 +353,8 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     const report = { ...pipelineResult, generatedAt: new Date().toISOString() };
     setSnapshotBusy(true);
     try {
-      const snapshot = makeCadSnapshot({ ...source.inputs, fabrics: report.fabrics, wastageCategory: activeWastageDraft.category }, report);
+      const snapshot = makeCadSnapshot({ ...source.inputs, fabrics: report.fabrics }, report);
       writeFabrics(report.fabrics);
-      setWastageOverride(activeWastageDraft.category);
       setPipelineResult(report);
       setWastageDraft(null);
       return await persistGeneratedSnapshot(snapshot) ? report : null;
@@ -398,7 +392,6 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
     setTemplateId(tpl.id);
-    setWastageOverride(null);
     if (!isCatalogStyle(styleNumber) && (styleNumber==='AGS-CAD-2026-TS01' || UNIVERSAL_GARMENT_TEMPLATES.some(t=>styleNumber==='DEV-'+t.id.toUpperCase()) || styleNumber==='CG-01')) {
       setStyleNumber(tpl.id==='cargo_pant'?'CG-01':'DEV-'+tpl.id.toUpperCase());
     }
@@ -608,7 +601,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         endLossAllowanceMm: 25,
         processWastagePct: withFabricWastage(
           { processWastagePct: { knittingOrWeavingPct: 0, dyeingFinishingPct: 0, cuttingRoomEndRemnantPct: 0 } },
-          fabricWastageRates.length === 1 ? fabricWastageRates[0] : STANDARD_WASTAGE_PCT[wastageCategory]
+          fabricWastageRates.length === 1 ? fabricWastageRates[0] : STANDARD_WASTAGE_PCT[wastageCategoryForTemplate(activeTemplate)]
         ).processWastagePct,
         priceUnit: 'kg',
         priceUSD: 7.5,
@@ -648,7 +641,6 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         sizeRatios,
         manualAdjustments,
         piecePlan,
-        wastageCategory,
         developmentMode: isDevelopment,
         useSewFormerResearchAdapter: useSewFormerAdapter,
         preferRemoteVision,
@@ -2665,7 +2657,6 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
               <ConsumptionSteps
                 report={pipelineResult}
-                category={activeWastageDraft?.category ?? wastageCategory}
                 pct={reportWastageRates.length === 1 ? reportWastageRates[0] : null}
                 outdated={savedReportOutdated}
                 unsaved={!!activeWastageDraft}

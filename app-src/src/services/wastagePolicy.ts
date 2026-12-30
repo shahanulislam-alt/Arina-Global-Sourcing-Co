@@ -4,7 +4,6 @@ import type { UniversalGarmentTemplate } from './cad/productTaxonomy';
 /** Company standard fabric wastage, added on top of marker consumption. Change the rates here only. */
 export const STANDARD_WASTAGE_PCT = { 'Circular Knit': 8, Woven: 8, Knitwear: 9 } as const;
 export type WastageCategory = keyof typeof STANDARD_WASTAGE_PCT;
-export const WASTAGE_CATEGORIES = Object.keys(STANDARD_WASTAGE_PCT) as WastageCategory[];
 export const MAX_WASTAGE_PCT = 50;
 
 const WOVEN_FAMILIES = ['Light Woven', 'Heavy Woven', 'Denim', 'Outerwear', 'Tailoring'];

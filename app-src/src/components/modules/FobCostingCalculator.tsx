@@ -80,20 +80,22 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [developmentCostsConfirmed,setDevelopmentCostsConfirmed]=useState(false);
   const hydratedRef=useRef(false);
   // Loaded gross consumption and the wastage already inside it. null = manual entry with unknown wastage.
-  const [wastageBase,setWastageBase]=useState<{gross:number;pct:number;fabricCost:number}|null>(null);
+  const [wastageBase,setWastageBase]=useState<{gross:number;pct:number;fabricCost:number;otherCost:number}|null>(null);
+  const [otherFabricsCost,setOtherFabricsCost]=useState(0); // Pocketing, lining and other fabrics, USD/pc
   const [wastagePct,setWastagePct]=useState<number|null>(null);
-  const loadWastage=(base:{gross:number;pct:number;fabricCost:number}|null)=>{setWastageBase(base);setWastagePct(base?Number(base.pct.toFixed(2)):null);};
+  const loadWastage=(base:{gross:number;pct:number;fabricCost:number;otherCost:number}|null)=>{setWastageBase(base);setWastagePct(base?Number(base.pct.toFixed(2)):null);};
   const handleWastageChange=(pct:number)=>{
     if(!wastageBase)return;
     const gross=adjustForWastage(wastageBase.gross,wastageBase.pct,pct);
     setWastagePct(pct);
     setCadConsumptionPerPc(gross);
+    setOtherFabricsCost(adjustForWastage(wastageBase.otherCost,wastageBase.pct,pct));
     if(developmentDraft)setDevelopmentDraft({...developmentDraft,grossYardsPerPc:gross,wastagePct:pct,fabricCostPerPcUSD:adjustForWastage(wastageBase.fabricCost,wastageBase.pct,pct)});
   };
 
   // Commercial cost is derived from USD/pc values, never from the rounded FOB
   // or from a total that already contains commercial cost.
-  const calculatedFabricCostPerPc = developmentDraft ? developmentDraft.fabricCostPerPcUSD : cadConsumptionPerPc * fabricUnitPrice;
+  const calculatedFabricCostPerPc = developmentDraft ? developmentDraft.fabricCostPerPcUSD : cadConsumptionPerPc * fabricUnitPrice + otherFabricsCost;
   const nonCommercialMakingCost = sewingCost + accessoriesCost + otherCost + printEmbroideryCost + washingCost;
   const { commercialCost, commercialCostBase, sumOfMakingLineItems, effectiveMakingCost } =
     calculateCommercialCosting(calculatedFabricCostPerPc, nonCommercialMakingCost, commercialCostPct,
@@ -117,9 +119,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       setOrderQty(rec.orderQuantity);
     }
     setMatchedConsumption(rec);
+    setOtherFabricsCost(rec.otherFabricsCostPerPcUSD ?? 0);
     // Net and gross give the allowance actually applied, including multi-fabric styles.
     loadWastage(rec.grossConsumptionPerPc > 0 && rec.netConsumptionPerPc > 0
-      ? { gross: rec.grossConsumptionPerPc, pct: (rec.grossConsumptionPerPc / rec.netConsumptionPerPc - 1) * 100, fabricCost: 0 } : null);
+      ? { gross: rec.grossConsumptionPerPc, pct: (rec.grossConsumptionPerPc / rec.netConsumptionPerPc - 1) * 100, fabricCost: 0, otherCost: rec.otherFabricsCostPerPcUSD ?? 0 } : null);
   };
 
   // Load latest consumption calculated from Universal AI CAD / Inquiry Consumption by Style No.
@@ -129,8 +132,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     const draft=readDevelopmentFobHandoff();
     if(draft){
       setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
-      setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setFabricUnitPrice(Number((draft.fabricCostPerPcUSD/draft.grossYardsPerPc).toFixed(3)));
-      loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD}:null);setOrderQty(draft.orderQuantity||0);
+      setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setOtherFabricsCost(draft.otherFabricsCostPerPcUSD??0);setFabricUnitPrice(Number(((draft.fabricCostPerPcUSD-(draft.otherFabricsCostPerPcUSD??0))/draft.grossYardsPerPc).toFixed(3)));
+      loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD,otherCost:draft.otherFabricsCostPerPcUSD??0}:null);setOrderQty(draft.orderQuantity||0);
       setSewingCost(0);setAccessoriesCost(0);setOtherCost(0);setPrintEmbroideryCost(0);setWashingCost(0);setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);setIsManualMakingOverride(false);setAppliedSmv(null);
       return;
     }
@@ -181,7 +184,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if (match) {
       applyConsumptionRecord(match);
     } else {
-      setMatchedConsumption(null);loadWastage(null);
+      setMatchedConsumption(null);loadWastage(null);setOtherFabricsCost(0);
       setDescription(''); setFabric(''); setBuyerName('');
     }
   };
@@ -250,7 +253,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     setAppliedSmv(null);
     setIsManualMakingOverride(false);
     setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
-    setMatchedConsumption(null);loadWastage(null);
+    setMatchedConsumption(null);loadWastage(null);setOtherFabricsCost(0);
     setDescription(''); setFabric('');
     if (presetKey === 'knit_tee') {
       setStyleNumber('GF-2026-TS08');
@@ -370,6 +373,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         ...(wastagePct !== null ? [`Fabric Wastage Included: ${wastagePct}%`] : []),
         `CAD Consumption Per Dozen: ${(cadConsumptionPerPc * 12).toFixed(3)} ${cadUnit}/doz`,
         `Fabric Unit Price: $${fabricUnitPrice.toFixed(2)} / ${cadUnit}`,
+        ...(otherFabricsCost > 0 ? [`Other Fabrics (pocketing; lining; trims) Per Pc: $${otherFabricsCost.toFixed(3)}`] : []),
         `Calculated Fabric Cost Per Pc: $${calculatedFabricCostPerPc.toFixed(3)}`,
         `Calculated Fabric Cost Per Dozen: $${calculatedFabricCostPerDoz.toFixed(2)}`,
         '',
@@ -723,7 +727,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                 <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono font-bold text-teal-800 text-sm flex items-center justify-between">
                   <span>${(calculatedFabricCostPerPc * mult).toFixed(3)}</span>
                   <span className="text-[10px] text-slate-400 font-normal">
-                    {cadConsumptionPerPc} {cadUnit} × ${fabricUnitPrice.toFixed(2)}
+                    {cadConsumptionPerPc} {cadUnit} × ${fabricUnitPrice.toFixed(2)}{otherFabricsCost > 0 ? ` + $${otherFabricsCost.toFixed(3)} other fabrics` : ''}
                   </span>
                 </div>
               </div>

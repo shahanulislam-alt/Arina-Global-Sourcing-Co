@@ -1,9 +1,10 @@
 import type {UniversalCadPipelineResult} from './universalCadTypes';
+import {reportMainFabric} from './reportWastage';
 import {totalFabricWastagePct} from '../wastagePolicy';
 export const DEVELOPMENT_FOB_KEY='ags-development-fob-handoff-v1';
 export interface DevelopmentFobHandoff {
   styleNumber:string; buyerName:string; description:string; fabric:string; orderQuantity:number;
-  grossYardsPerPc:number; fabricCostPerPcUSD:number; /** Wastage already included in grossYardsPerPc. */ wastagePct?:number; assumptions:string[];
+  grossYardsPerPc:number; fabricCostPerPcUSD:number; /** Part of fabricCostPerPcUSD for fabrics other than the main one. */ otherFabricsCostPerPcUSD?:number; /** Wastage already included in grossYardsPerPc. */ wastagePct?:number; assumptions:string[];
 }
 /** This is intentionally a session-only handoff, not a verified production-consumption registry entry. */
 export function developmentFobHandoff(result:UniversalCadPipelineResult):DevelopmentFobHandoff {
@@ -13,9 +14,10 @@ export function developmentFobHandoff(result:UniversalCadPipelineResult):Develop
      !Number.isFinite(result.totals.grossYardsPerPc)||result.totals.grossYardsPerPc<=0||
      !Number.isFinite(result.totals.totalFabricCostPerPcUSD)||result.totals.totalFabricCostPerPcUSD<0) throw new Error('Generate a complete development marker before transferring an estimate.');
   const rates=[...new Set(result.fabrics.filter(f=>result.markersByFabric.some(m=>m.fabricGroupId===f.id&&m.totalPiecesPlaced>0)).map(totalFabricWastagePct))];
-  return {wastagePct:rates.length===1?rates[0]:undefined,styleNumber:result.styleMeta.styleNumber,buyerName:result.styleMeta.buyerName,description:result.styleMeta.productDescription,
+  const {main,othersCostPerPcUSD}=reportMainFabric(result);
+  return {otherFabricsCostPerPcUSD:othersCostPerPcUSD,wastagePct:rates.length===1?rates[0]:undefined,styleNumber:result.styleMeta.styleNumber,buyerName:result.styleMeta.buyerName,description:result.styleMeta.productDescription,
     fabric:result.fabrics.filter(f=>result.markersByFabric.some(m=>m.fabricGroupId===f.id&&m.totalPiecesPlaced>0)).map(f=>f.fabrication).join(' + '),
-    orderQuantity:result.styleMeta.orderQuantity,grossYardsPerPc:result.totals.grossYardsPerPc,
+    orderQuantity:result.styleMeta.orderQuantity,grossYardsPerPc:main?.grossYardsPerPc??result.totals.grossYardsPerPc,
     fabricCostPerPcUSD:result.totals.totalFabricCostPerPcUSD,assumptions:result.developmentEstimate.assumptions};
 }
 export function readDevelopmentFobHandoff():DevelopmentFobHandoff|null{

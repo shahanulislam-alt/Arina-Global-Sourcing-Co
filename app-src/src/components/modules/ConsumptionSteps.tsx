@@ -1,7 +1,7 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { UniversalCadPipelineResult } from '../../services/cad/universalCadTypes';
-import { reportNetConsumption } from '../../services/cad/reportWastage';
+import { reportMainFabric, reportNetConsumption } from '../../services/cad/reportWastage';
 import { WastageInput } from '../common/WastageInput';
 
 /** Marker consumption without wastage → wastage % by product → final consumption for costing. */
@@ -14,12 +14,18 @@ export const ConsumptionSteps: React.FC<{
   onSave: () => void;
   onRecalculate: () => void;
 }> = ({ report, pct, outdated, unsaved, onChange, onSave, onRecalculate }) => {
-  const net = reportNetConsumption(report);
-  const t = report.totals;
+  const { main: mainLine, others } = reportMainFabric(report);
   // Cut fabric bought by length is shown in yards first; knits and yarn in kg first.
   const main = report.fabrics.find((f) => f.role === 'Shell') ?? report.fabrics[0];
   const byLength = !report.sweaterYarnSummary && (main?.priceUnit === 'yard' || main?.priceUnit === 'metre');
-  const hasLength = net.yardsPerPc > 0;
+  // Yards are for the main fabric only; different fabrics cannot be added by length. Weight is the total.
+  const net = byLength && mainLine
+    ? { yardsPerPc: mainLine.netYardsPerPc, metresPerPc: mainLine.netMetresPerPc, kgPerPc: mainLine.netKgPerPc }
+    : reportNetConsumption(report);
+  const t = byLength && mainLine
+    ? { grossYardsPerPc: mainLine.grossYardsPerPc, grossYardsPerDzn: mainLine.grossYardsPerDzn, grossMetresPerPc: mainLine.grossMetresPerPc, grossKgPerPc: mainLine.grossKgPerPc, grossKgPerDzn: mainLine.grossKgPerDzn, netKgPerDzn: mainLine.netKgPerDzn }
+    : report.totals;
+  const hasLength = report.consumptionByFabric.length === 1 && net.yardsPerPc > 0;
   const added = byLength ? `${(t.grossYardsPerPc - net.yardsPerPc).toFixed(4)} yds` : `${(t.grossKgPerPc - net.kgPerPc).toFixed(4)} kg`;
   const line = (yards: number, metres: number, kg: number) =>
     byLength ? `${metres} m/pc · ${kg} kg/pc` : hasLength ? `${yards} yds/pc · ${metres} m/pc` : `${(kg * 1000).toFixed(1)} g/pc`;
@@ -54,6 +60,12 @@ export const ConsumptionSteps: React.FC<{
           <span className="block text-xs">{line(t.grossYardsPerPc, t.grossMetresPerPc, t.grossKgPerPc)}</span>
         </div>
       </div>
+      {byLength && others.length > 0 && (
+        <p className="text-xs text-slate-700">
+          <strong>Other fabrics, bought separately:</strong>{' '}
+          {others.map((o) => `${o.fabricRole} ${o.grossYardsPerPc > 0 ? `${o.grossYardsPerPc} yds` : 'set'}/pc ($${o.fabricCostPerPcUSD})`).join(' · ')}. Included in the fabric cost.
+        </p>
+      )}
       {unsaved && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
           Wastage changed. It is saved automatically when you open FOB costing.

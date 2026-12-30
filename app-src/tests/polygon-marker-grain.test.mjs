@@ -22,7 +22,7 @@ const piece = (code,w,h,grainStart,grainEnd) => {
 test('marker aligns vertical and horizontal mirrored grainlines with the fabric length', () => {
   const vertical=piece('LONG',250,1600,{x:125,y:50},{x:125,y:1550});
   const horizontal=piece('BAND',600,100,{x:25,y:50},{x:575,y:50});
-  for (const napDirection of ['One-Way (0 Only)','Two-Way (0/180)']) {
+  for (const napDirection of ['One-Way (0 Only)','None (Two-Way 0/180)']) {
     const marker=nestMarkerForFabricGroupMm({
       fabric:{...fabric,napDirection},
       gradedPatternsBySize:{M:[vertical,horizontal]},sizeRatios:{M:2},

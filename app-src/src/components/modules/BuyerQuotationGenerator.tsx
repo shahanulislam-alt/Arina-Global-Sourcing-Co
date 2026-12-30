@@ -1,19 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Printer, Download, Mail, Send, CheckCircle2, ShieldCheck, Building2 } from 'lucide-react';
 import { BuyerQuotation } from '../../types';
 
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
+import { customerFabricText } from '../../services/quotationFromCosting';
+import { buildCostSheet, costSheetPdf } from '../../services/fobCostSheet';
+import { loadCostSheetDetails, pictureForPdf } from '../../services/costSheetDetails';
+import { splitQuantityByRatio, type SizeRatio } from '../../services/sizeRatio';
+import { DEMO_COMPANY } from '../../data/mockData';
 
-export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) => {
+export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:boolean}> = ({quoteId, cloudBacked = true}) => {
   const [quotation, setQuotation] = useState<BuyerQuotation | undefined>(() => {
     const list = storageService.getQuotations();
     return quoteId ? list.find(q=>q.id===quoteId) : list[0];
   });
 
 
-  const [isPrinting, setIsPrinting] = useState(false);
   const [isSent, setIsSent] = useState(quotation?.status === 'Sent');
+
+  const sheet = quotation?.costSheet ? buildCostSheet(quotation.costSheet) : null;
+  // Quotations made before costing sheets were attached look the picture and sizes up by style.
+  const [found, setFound] = useState<{ image?: string; ratio: SizeRatio; sizes: SizeRatio } | null>(null);
+  const [pdfError, setPdfError] = useState('');
+  const firstStyle = quotation?.styles[0];
+  useEffect(() => {
+    if (!firstStyle || (sheet && sheet.imageDataUrl && Object.keys(sheet.sizeQuantities).length)) return;
+    let active = true;
+    void (async () => {
+      try {
+        const d = await loadCostSheetDetails(firstStyle.styleNumber, cloudBacked);
+        const image = await pictureForPdf(d.imageUrl, 600).catch(() => undefined);
+        if (active) setFound({ image, ratio: d.sizeRatio, sizes: d.orderSizes?.quantity === firstStyle.quantity ? d.orderSizes.sizes : splitQuantityByRatio(d.sizeRatio, firstStyle.quantity) });
+      } catch { /* The quotation is still usable; missing details are listed on screen. */ }
+    })();
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quotation?.id]);
+  const picture = sheet?.imageDataUrl ?? found?.image;
+  const ratio = sheet && Object.keys(sheet.sizeRatio).length ? sheet.sizeRatio : found?.ratio ?? {};
+  const sizes = sheet && Object.keys(sheet.sizeQuantities).length ? sheet.sizeQuantities : found?.sizes ?? {};
+  const sizeRows = Object.entries(sizes).filter(([, q]) => q > 0);
 
   if (!quotation) return (
     <section className="rounded-xl border bg-white p-6">
@@ -21,6 +48,23 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
       <p className="mt-2 text-sm text-slate-600">No quotation saved yet. Review the style’s fabric consumption and FOB costing before preparing a buyer quotation.</p>
     </section>
   );
+
+  const address = [DEMO_COMPANY.officeAddress, DEMO_COMPANY.factoryAddress].includes(quotation.companyAddress) ? '' : quotation.companyAddress;
+  const downloadSheet = (audience: 'internal' | 'buyer') => {
+    setPdfError('');
+    if (!quotation.costSheet || !firstStyle) return;
+    try {
+      const full = buildCostSheet({
+        ...quotation.costSheet,
+        imageDataUrl: picture, sizeRatio: ratio, sizeQuantities: sheet?.sizeQuantitiesFromOrder ? sheet.sizeQuantities : null,
+        quote: { ref: quotation.quotationNumber, validUntil: quotation.validUntil, paymentTerms: quotation.paymentTerms, contact: quotation.buyerContact },
+      });
+      const name = firstStyle.styleNumber.trim().replace(/[^\w.-]+/g, '_');
+      costSheetPdf(full, audience).save(`${name}_${audience === 'internal' ? 'INTERNAL_Costing_Sheet' : 'Customer_Costing_Sheet'}.pdf`);
+    } catch {
+      setPdfError('The PDF could not be created. Create the quotation again from Costing.');
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -47,7 +91,23 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => downloadSheet('buyer')}
+            disabled={!sheet}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Customer sheet{sheet && sheet.upliftPct > 0 ? ` (+${sheet.upliftPct}%)` : ''}</span>
+          </button>
+          <button
+            onClick={() => downloadSheet('internal')}
+            disabled={!sheet}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-800 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Internal sheet (our cost)</span>
+          </button>
           <button
             onClick={handlePrint}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
@@ -67,6 +127,13 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
         </div>
       </div>
 
+      <div className="space-y-2 text-xs print:hidden">
+        {sheet && <p className="rounded-lg border border-slate-300 bg-slate-50 p-3 text-slate-800"><strong>Internal, not printed:</strong> our cost ${sheet.costPerPc.toFixed(2)} + {sheet.upliftPct}% = customer price ${sheet.fobPerPc.toFixed(2)} per piece. Extra on this order: ${((sheet.fobPerPc - sheet.costPerPc) * sheet.orderQty).toLocaleString('en-US', { maximumFractionDigits: 0 })}.</p>}
+        {!sheet && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">This quotation was made before the two costing sheets were added. Open the style in Costing and generate it again to download them.</p>}
+        {!address && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">Your company address is not shown. Save your details in Company Settings, then generate the quotation again.</p>}
+        {pdfError && <p role="alert" className="font-semibold text-rose-700">{pdfError}</p>}
+      </div>
+
       {/* Formal Paper Quotation Document Preview */}
       <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white p-8 sm:p-10 shadow-sm print:shadow-none print:border-none print:p-0">
         {/* Document Header Lockup */}
@@ -77,7 +144,7 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
               <span className="text-xs font-bold uppercase tracking-wider">Arina Global Sourcing Co.</span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">{quotation.companyName}</h1>
-            <p className="text-xs text-slate-500 max-w-md mt-1">{quotation.companyAddress}</p>
+            <p className="text-xs text-slate-500 max-w-md mt-1">{address}</p>
 
           </div>
 
@@ -127,6 +194,31 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
           </div>
         </div>
 
+        {/* Picture, size ratio and size-wise quantities */}
+        <div className="grid grid-cols-[10rem_1fr] gap-6 py-6 border-b border-slate-200 text-xs break-inside-avoid">
+          <div className="flex h-48 items-center justify-center overflow-hidden rounded-lg border border-slate-200 text-slate-500">
+            {picture ? <img src={picture} alt={`Style ${firstStyle?.styleNumber ?? ''}`} className="h-full w-full object-contain" /> : 'No picture'}
+          </div>
+          <div className="min-w-0 space-y-4">
+            <dl className="grid grid-cols-[7rem_1fr] gap-y-1.5">
+              {([['Style No.', firstStyle?.styleNumber], ['Description', firstStyle?.description], ['Season', sheet?.season], ['Fabric', firstStyle ? customerFabricText(firstStyle.fabric) : ''], ['Composition', sheet?.fabric.composition], ['GSM', sheet?.fabric.gsm || '']] as Array<[string, string | number | undefined]>).filter(([, v]) => v).map(([k, v]) => (
+                <React.Fragment key={k}><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900">{v}</dd></React.Fragment>
+              ))}
+            </dl>
+            {sizeRows.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table aria-label="Size ratio and quantity" className="w-full text-center">
+                  <thead className="bg-slate-100 text-slate-700"><tr><th className="p-1.5 text-left">Size</th>{sizeRows.map(([z]) => <th key={z} className="p-1.5">{z}</th>)}<th className="p-1.5">Total</th></tr></thead>
+                  <tbody>
+                    {Object.keys(ratio).length > 0 && <tr><th className="p-1.5 text-left font-semibold">Ratio</th>{sizeRows.map(([z]) => <td key={z} className="p-1.5 font-mono">{ratio[z] ?? '-'}</td>)}<td className="p-1.5 font-mono">{Object.values(ratio).reduce((a, b) => a + b, 0)}</td></tr>}
+                    <tr className="border-t border-slate-200 font-bold"><th className="p-1.5 text-left">Quantity</th>{sizeRows.map(([z, q]) => <td key={z} className="p-1.5 font-mono">{q.toLocaleString()}</td>)}<td className="p-1.5 font-mono">{sizeRows.reduce((a, [, q]) => a + q, 0).toLocaleString()}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="text-slate-500 print:hidden">No size ratio saved for this style. Add it in Costing.</p>}
+          </div>
+        </div>
+
         {/* Styles Pricing Table */}
         <div className="py-6">
           <table className="w-full text-left text-xs">
@@ -147,7 +239,7 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string}> = ({quoteId}) 
                   </td>
                   <td className="py-4 px-3 align-top">
                     <p className="font-bold text-slate-900">{st.description}</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{st.fabric}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{customerFabricText(st.fabric)}</p>
                   </td>
                   <td className="py-4 px-3 text-right font-mono font-medium text-slate-800 align-top">
                     {st.quantity.toLocaleString()} pcs

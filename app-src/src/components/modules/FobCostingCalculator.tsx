@@ -27,7 +27,7 @@ import {
 import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
 import { CostSheetPanel, ratioOrEmpty, type CostSheetFields } from './CostSheetPanel';
-import { buildCostSheet, costSheetPdf, costSheetWarnings } from '../../services/fobCostSheet';
+import { buildCostSheet, costSheetPdf, costSheetWarnings, type CostSheetInput } from '../../services/fobCostSheet';
 import { loadCostSheetDetails, pictureForPdf, type CostSheetDetails } from '../../services/costSheetDetails';
 import { formatSizeRatio } from '../../services/sizeRatio';
 import { DemoBadge } from '../common/DemoBadge';
@@ -255,28 +255,6 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
 
   // Order Totals
   const {totalUSD: totalOrderValueUSD} = buyerAmounts(calculatedFOBPerPc,orderQty);
-  const generateQuotation = () => {
-    setQuoteError('');
-    if(developmentDraft&&!isManualMakingOverride&&sewingCost<=0){setQuoteError('Enter or apply the CM cost before preparing a quotation.');return;}
-    if(developmentDraft&&!developmentCostsConfirmed){setQuoteError('Tick the box above the button to confirm you reviewed the costs and fabric assumptions.');return;}
-    if (staleSmv) { setQuoteError('Recalculate or enter CM for this style before generating a quotation.'); return; }
-    try {
-      const company = storageService.getCompanyProfile();
-      const quote = quotationFromCosting({
-        styleNumber, buyerName, description, fabric, quantity:orderQty, fob:calculatedFOBPerPc,
-        consumption:cadConsumptionPerPc, unit:cadUnit, buyers:storageService.getBuyers(),
-        companyName:company.companyName, companyAddress:company.officeAddress || company.factoryAddress,
-        isEstimate:!!developmentDraft,
-      });
-      storageService.saveQuotation(quote);
-      if (!storageService.getQuotations().some(q => q.id === quote.id)) {
-        throw new Error('Could not save this draft. Check browser storage and try again.');
-      }
-      onNavigate?.('quotation-generator', quote.id);
-    } catch (err) {
-      setQuoteError(err instanceof Error ? err.message : 'Could not prepare the quotation.');
-    }
-  };
   const totalFabricRequired = cadConsumptionPerPc * orderQty;
 
   // Percentage Distribution
@@ -469,7 +447,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const orderSizes = sheetDetails?.orderSizes?.quantity === orderQty ? sheetDetails.orderSizes.sizes : null;
   const profile = storageService.getCompanyProfile();
   const ownProfile = storageService.hasOwnCompanyProfile();
-  const costSheet = buildCostSheet({
+  const costSheetInput: CostSheetInput = {
     styleNumber, description, buyerName, orderQty,
     season: sheetFields.season,
     garmentType: sheetDetails?.garmentType || matchedConsumption?.productCategory || '',
@@ -491,7 +469,32 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     upliftPct, fobPerPc: calculatedFOBPerPc,
     company: ownProfile ? { name: profile.companyName, address: profile.officeAddress || profile.factoryAddress, email: profile.contactEmail, phone: profile.phone } : { name: profile.companyName },
     date: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Dhaka' }).format(new Date()),
-  });
+  };
+  const costSheet = buildCostSheet(costSheetInput);
+  const generateQuotation = async () => {
+    setQuoteError('');
+    if(developmentDraft&&!isManualMakingOverride&&sewingCost<=0){setQuoteError('Enter or apply the CM cost before preparing a quotation.');return;}
+    if(developmentDraft&&!developmentCostsConfirmed){setQuoteError('Tick the box above the button to confirm you reviewed the costs and fabric assumptions.');return;}
+    if (staleSmv) { setQuoteError('Recalculate or enter CM for this style before generating a quotation.'); return; }
+    try {
+      const company = storageService.getCompanyProfile();
+      const quote = quotationFromCosting({
+        styleNumber, buyerName, description, fabric, quantity:orderQty, fob:calculatedFOBPerPc,
+        consumption:cadConsumptionPerPc, unit:cadUnit, buyers:storageService.getBuyers(),
+        // The built-in example address must never reach a customer.
+        companyName:company.companyName, companyAddress:storageService.hasOwnCompanyProfile() ? company.officeAddress || company.factoryAddress : '',
+        costSheet:{...costSheetInput,imageDataUrl:await pictureForPdf(sheetFields.imageDataUrl, 600)},
+        isEstimate:!!developmentDraft,
+      });
+      storageService.saveQuotation(quote);
+      if (!storageService.getQuotations().some(q => q.id === quote.id)) {
+        throw new Error('Could not save this draft. Check browser storage and try again.');
+      }
+      onNavigate?.('quotation-generator', quote.id);
+    } catch (err) {
+      setQuoteError(err instanceof Error ? err.message : 'Could not prepare the quotation.');
+    }
+  };
   const handlePicture = async (file: File) => {
     setSheetError('');
     const url = URL.createObjectURL(file);
@@ -502,10 +505,10 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   };
   const handleDownloadCostSheet = (audience: 'internal' | 'buyer') => {
     setSheetError('');
-    if (audience === 'buyer' && developmentDraft && !developmentCostsConfirmed) { setSheetError('Tick the review box in the yellow estimate notice before creating a buyer offer.'); return; }
+    if (audience === 'buyer' && developmentDraft && !developmentCostsConfirmed) { setSheetError('Tick the review box in the yellow estimate notice before creating the customer sheet.'); return; }
     try {
       const name = styleNumber.trim().replace(/[^\w.-]+/g, '_');
-      costSheetPdf(costSheet, audience).save(`${name}_${audience === 'internal' ? 'FOB_Cost_Sheet_INTERNAL' : 'FOB_Price_Offer'}.pdf`);
+      costSheetPdf(costSheet, audience).save(`${name}_${audience === 'internal' ? 'INTERNAL_Costing_Sheet' : 'Customer_Costing_Sheet'}.pdf`);
     } catch {
       setSheetError('The PDF could not be created. Remove the picture and try again.');
     }
@@ -1286,7 +1289,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
               {quoteError && <p role="alert" className="text-red-700">{quoteError}</p>}
             </div>
             <button
-              onClick={generateQuotation}
+              onClick={() => void generateQuotation()}
               disabled={staleSmv}
               className="w-full disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-700 shadow-xs transition-colors"
             >

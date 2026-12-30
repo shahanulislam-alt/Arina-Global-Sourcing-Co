@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {quotationFromCosting} from '../src/services/quotationFromCosting.ts';
+import {quotationFromCosting,customerFabricText} from '../src/services/quotationFromCosting.ts';
 
 const data={styleNumber:'DEV-SWEATSHIRT_CREW', buyerName:'Customer', quantity:12000,
   description:'Crew-Neck Fleece Sweatshirt', fabric:'3-End Brushed Fleece 340 GSM',
@@ -14,7 +14,7 @@ test('buyer quote uses the active style, exact quantity and displayed cents',()=
   assert.equal(q.styles[0].styleNumber,data.styleNumber);
   assert.equal(q.styles[0].quantity,12000);
   assert.equal(q.styles[0].description,data.description);
-  assert.equal(q.styles[0].fabric,data.fabric+' · 0.8178 kg/pc gross');
+  assert.equal(q.styles[0].fabric,data.fabric);
   assert.equal(q.buyerName,'Customer');
   assert.equal(q.status,'Pending');
   const second=quotationFromCosting({...data,fob:3.6246,quantity:5000,styleNumber:'Second',buyerName:'B',unit:'yards',fabric:'Denim'});
@@ -22,7 +22,12 @@ test('buyer quote uses the active style, exact quantity and displayed cents',()=
   assert.equal(second.totalAmountUSD,18100);
   assert.equal(second.styles[0].styleNumber,'Second');
   assert.equal(second.buyerName,'B');
-  assert.equal(second.styles[0].fabric,'Denim · 0.8178 yards/pc gross');
+  assert.equal(second.styles[0].fabric,'Denim');
   assert.throws(()=>quotationFromCosting({...data,quantity:0}));
   assert.throws(()=>quotationFromCosting({...data,buyerName:' '}));
+});
+test('fabric consumption is never shown to the customer, including on older quotations',()=>{
+  assert.equal(customerFabricText('Twill · 1.6214 yards/pc gross'),'Twill');
+  assert.equal(customerFabricText('0.8178 kg/pc gross'),'');
+  assert.equal(customerFabricText('Twill · 300 GSM'),'Twill · 300 GSM');
 });

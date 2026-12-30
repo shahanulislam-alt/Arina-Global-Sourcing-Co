@@ -52,7 +52,7 @@ export async function loadCostSheetDetails(styleNumber: string, cloudBacked: boo
 }
 
 /** PDF needs a JPEG or PNG of a sensible size; WebP, SVG and large photos are converted. */
-export async function pictureForPdf(url?: string): Promise<string | undefined> {
+export async function pictureForPdf(url?: string, maxPx = 1100): Promise<string | undefined> {
   const source = await resolveCatalogImageDataUrl(url);
   if (!source) return undefined;
   return new Promise((resolve) => {
@@ -61,7 +61,7 @@ export async function pictureForPdf(url?: string): Promise<string | undefined> {
     img.onerror = () => resolve(undefined);
     img.onload = () => {
       try {
-        const w = img.naturalWidth || 600, h = img.naturalHeight || 700, k = Math.min(1, 1100 / Math.max(w, h));
+        const w = img.naturalWidth || 600, h = img.naturalHeight || 700, k = Math.min(1, maxPx / Math.max(w, h));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(w * k);
         canvas.height = Math.round(h * k);

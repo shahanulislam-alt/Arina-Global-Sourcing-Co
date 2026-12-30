@@ -245,7 +245,7 @@ export default function App() {
 
       // • FOB Price offering
       case 'quotation-generator':
-        return <BuyerQuotationGenerator key={quoteId} quoteId={quoteId} />;
+        return <BuyerQuotationGenerator key={quoteId} quoteId={quoteId} cloudBacked={runtime === 'worker'} />;
 
       // 7. Order Detail Section:
       // • Order entry (Size wise & Color qty)

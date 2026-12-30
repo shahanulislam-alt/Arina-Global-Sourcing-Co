@@ -632,6 +632,38 @@ async function handleApiRequest(request: Request, env: WorkerEnv): Promise<Respo
   }
 
   // -----------------------------------------------------------
+  // Private style reference files. URLs remain inside the existing authenticated workspace.
+  // Store originals separately, so the catalogue JSON does not grow with picture bytes.
+  // -----------------------------------------------------------
+  const styleAsset = path.match(/^\/api\/style-assets\/([a-f0-9-]{36})$/i);
+  if (styleAsset) {
+    const assetKey = 'style_asset:' + (memberEmail ? 'member:' + memberEmail : 'admin') + ':' + styleAsset[1];
+    if (method === 'PUT') {
+      const body = await request.json().catch(() => null) as { dataUrl?: unknown } | null;
+      const value = typeof body?.dataUrl === 'string' ? body.dataUrl : '';
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+      if (!match || value.length > 14_000_000 || match[2].length % 4 !== 0) return jsonResponse({error:'Choose a JPG, PNG or WebP image up to 10 MB.'}, 400);
+      // Verify the signature of the claimed image type before storing/serving it.
+      const head = atob(match[2].slice(0, 16));
+      const valid = match[1] === 'image/jpeg' ? head.startsWith('\xFF\xD8\xFF') :
+        match[1] === 'image/png' ? head.startsWith('\x89PNG\r\n\x1a\n') :
+        head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP';
+      if (!valid) return jsonResponse({error:'Invalid image content.'},400);
+      await env.ARINA_KV.put(assetKey, value);
+      return jsonResponse({ok:true}, 201);
+    }
+    if (method === 'GET') {
+      const value = await env.ARINA_KV.get(assetKey);
+      if (!value) return jsonResponse({error:'Image not found.'},404);
+      const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(value);
+      if (!match) return jsonResponse({error:'Invalid stored image.'},500);
+      const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
+      return new Response(bytes, {headers: {'Content-Type':match[1], 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff'}});
+    }
+    return jsonResponse({error:'Method not allowed'},405);
+  }
+
+  // -----------------------------------------------------------
   // Workspace Sync State
   // -----------------------------------------------------------
   if (path === '/api/workspace-state') {

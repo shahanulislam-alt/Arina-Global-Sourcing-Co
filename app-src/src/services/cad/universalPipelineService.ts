@@ -26,6 +26,7 @@ import {
   compareShellFabricWidths,
 } from './universalConsumptionEngine';
 
+import { fabricStepDetail, fabricTotals, yarnStepDetail, yarnTotals } from './reportWastage';
 import type { WastageCategory } from '../wastagePolicy';
 
 export interface RunUniversalPipelineInput {
@@ -304,22 +305,10 @@ export async function executeUniversalCadPipeline(
       step: 11,
       name: 'Calculate consumption',
       status: 'completed',
-      detail: `Yarn weight: ${sweaterYarnSummary.grossYarnGramsPerPc} g/pc (${sweaterYarnSummary.grossKgPerDzn} kg/dzn) incl. knitting + linking loss.`,
+      detail: yarnStepDetail(sweaterYarnSummary),
     });
 
-    const totals = {
-      netKgPerPc: Number((sweaterYarnSummary.netYarnGramsPerPc / 1000).toFixed(4)),
-      netKgPerDzn: Number(((sweaterYarnSummary.netYarnGramsPerPc * 12) / 1000).toFixed(3)),
-      grossKgPerPc: sweaterYarnSummary.grossKgPerPc,
-      grossKgPerDzn: sweaterYarnSummary.grossKgPerDzn,
-      grossMetresPerPc: 0,
-      grossMetresPerDzn: 0,
-      grossYardsPerPc: 0,
-      grossYardsPerDzn: 0,
-      totalFabricCostPerPcUSD: sweaterYarnSummary.yarnCostPerPcUSD,
-      totalFabricCostPerDznUSD: Number((sweaterYarnSummary.yarnCostPerPcUSD * 12).toFixed(2)),
-      totalOrderCostUSD: sweaterYarnSummary.totalOrderYarnCostUSD,
-    };
+    const totals = yarnTotals(sweaterYarnSummary);
 
     steps.push({
       step: 12,
@@ -414,25 +403,13 @@ export async function executeUniversalCadPipeline(
     });
   }
 
-  const totals = {
-    netKgPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.netKgPerPc, 0).toFixed(4)),
-    netKgPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.netKgPerDzn, 0).toFixed(3)),
-    grossKgPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossKgPerPc, 0).toFixed(4)),
-    grossKgPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossKgPerDzn, 0).toFixed(3)),
-    grossMetresPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossMetresPerPc, 0).toFixed(4)),
-    grossMetresPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossMetresPerDzn, 0).toFixed(3)),
-    grossYardsPerPc: Number(consumptionByFabric.reduce((s, c) => s + c.grossYardsPerPc, 0).toFixed(4)),
-    grossYardsPerDzn: Number(consumptionByFabric.reduce((s, c) => s + c.grossYardsPerDzn, 0).toFixed(3)),
-    totalFabricCostPerPcUSD: Number(consumptionByFabric.reduce((s, c) => s + c.fabricCostPerPcUSD, 0).toFixed(3)),
-    totalFabricCostPerDznUSD: Number(consumptionByFabric.reduce((s, c) => s + c.fabricCostPerDznUSD, 0).toFixed(2)),
-    totalOrderCostUSD: Number(consumptionByFabric.reduce((s, c) => s + c.totalOrderCostUSD, 0).toFixed(2)),
-  };
+  const totals = fabricTotals(consumptionByFabric);
 
   steps.push({
     step: 11,
     name: 'Calculate consumption',
     status: 'completed',
-    detail: `Total Gross: ${totals.grossKgPerPc} kg/pc (${totals.grossKgPerDzn} kg/dzn) · ${totals.grossMetresPerPc} m/pc (${totals.grossYardsPerPc} yds/pc) · $${totals.totalFabricCostPerPcUSD}/pc.`,
+    detail: fabricStepDetail(totals),
   });
 
   steps.push({

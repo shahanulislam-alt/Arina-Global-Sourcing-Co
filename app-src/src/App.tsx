@@ -16,6 +16,7 @@ import { YarnLibrary } from './components/modules/YarnLibrary';
 import { BuyerPresentationGenerator } from './components/modules/BuyerPresentationGenerator';
 import { PresentationLibrary } from './components/modules/PresentationLibrary';
 import { MeasurementChartUpload } from './components/modules/MeasurementChartUpload';
+import { ErpControlCenter } from './components/modules/ErpControlCenter';
 import { UniversalCadStudio } from './components/modules/UniversalCadStudio';
 import { InquiryConsumptionManager } from './components/modules/InquiryConsumptionManager';
 import { FobCostingCalculator } from './components/modules/FobCostingCalculator';
@@ -181,6 +182,13 @@ export default function App() {
   const renderModuleContent = () => {
     if (!isAdmin && adminModules.includes(activeModule)) return <p>Administrator permission required.</p>;
     switch (activeModule) {
+      case 'erp':
+        return <ErpControlCenter cloudBacked={runtime === 'worker'} onOpen={(mod, style, id) => {
+          if (style) storageService.setActiveCadStyle(style);
+          if (mod === 'quotation-generator') setQuoteId(id);
+          setActiveModule(mod);
+        }} />;
+
       // 1. Buyer management
       case 'buyers':
         return <BuyerManagement />;

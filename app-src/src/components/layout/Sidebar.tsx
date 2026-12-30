@@ -21,6 +21,7 @@ import {
   ChevronDown,
   X,
   AppWindow,
+  LayoutDashboard,
   Images,
   Globe,
 } from 'lucide-react';
@@ -155,6 +156,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {isAppExpanded && <div className="ml-1 mt-1 border-l border-teal-500/20 pl-2 space-y-4">
           {/* TOP STANDALONE MODULES */}
           <div className="space-y-1">
+            <button
+              onClick={() => handleItemClick('erp')}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left font-bold transition-colors ${activeModule === 'erp' ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40' : 'text-white hover:bg-white/5'}`}
+            >
+              <LayoutDashboard className="h-4 w-4 shrink-0 text-teal-300" />
+              <span className="truncate">ERP Control Center</span>
+            </button>
+
             {/* 1. Buyer management */}
             <button
               onClick={() => handleItemClick('buyers')}

@@ -339,6 +339,7 @@ export const InquiryConsumptionManager: React.FC<{
   const canPush = (dept: ConsumptionDepartment) => dept === 'sweater' ? !sweaterProblem : reportMatchesForm(dept === 'knit' ? knit : woven);
 
   const handlePushActiveToCosting = (dept: ConsumptionDepartment) => {
+    const pushed = dept === 'sweater' ? sweaterData.styleRef : (dept === 'knit' ? knit : woven).report?.styleNumber;
     if (dept === 'sweater') {
       if (!handleSaveSweater()) return;
     } else {
@@ -350,6 +351,7 @@ export const InquiryConsumptionManager: React.FC<{
         catch (e) { setError(e instanceof Error ? e.message : 'Could not open costing.'); return; }
       } else saveStyleConsumptionRecord(report);
     }
+    if (pushed) storageService.setActiveCadStyle(pushed);
     onNavigateToCosting?.();
   };
 

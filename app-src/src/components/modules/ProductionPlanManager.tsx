@@ -21,6 +21,7 @@ import {
   Printer,
   RefreshCw,
 } from 'lucide-react';
+import { OrderPicker } from '../common/OrderPicker';
 import { DemoBadge } from '../common/DemoBadge';
 import {
   ProductionPlan,
@@ -43,7 +44,7 @@ export const ProductionPlanManager: React.FC<ProductionPlanManagerProps> = ({
   onNavigate,
 }) => {
   const [plans, setPlans] = useState<ProductionPlan[]>(() => productionPlanService.getPlans());
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || 'pp-po-89201');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || '');
   const [activeTab, setActiveTab] = useState<'milestones' | 'daily-logs' | 'gantt'>('milestones');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -134,6 +135,18 @@ export const ProductionPlanManager: React.FC<ProductionPlanManagerProps> = ({
     setNotification('Production Plan CSV exported successfully.');
     setTimeout(() => setNotification(null), 3000);
   };
+
+  if (!activePlan) return (
+    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+      <h1 className="text-xl font-bold text-slate-900">Production Plan &amp; T&amp;A</h1>
+      <p className="text-sm text-slate-600">No production plan yet. Choose a purchase order to create its time and action plan.</p>
+      <OrderPicker label="Create a plan from an order" onPick={(order) => {
+        const created = productionPlanService.createPlanFromOrder(order, selectedTemplateForNewPlan);
+        setPlans(productionPlanService.getPlans());
+        setSelectedPlanId(created.id);
+      }} />
+    </div>
+  );
 
   // Filtered milestones
   const filteredMilestones = activePlan.milestones.filter((m) => {

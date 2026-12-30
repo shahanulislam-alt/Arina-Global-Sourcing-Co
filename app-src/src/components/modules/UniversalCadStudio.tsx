@@ -1,5 +1,6 @@
 import {PieceEditor,PieceReport} from './PieceFabric';
 import { ConsumptionSteps } from './ConsumptionSteps';
+import { rememberCadStyle } from '../../services/cadStyleIndex';
 import { applyReportWastage } from '../../services/cad/reportWastage';
 import { STANDARD_WASTAGE_PCT, totalFabricWastagePct, wastageCategoryForTemplate, withFabricWastage } from '../../services/wastagePolicy';
 import { getPanelledTrouserPlan } from '../../services/cad/fashionPatternPlan';
@@ -256,6 +257,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     const savedCategory = wastageCategoryForTemplate(findTemplateById(input.templateId));
     writeFabrics(predatesWastageStandard(saved) ? input.fabrics.map(f => withFabricWastage(f, STANDARD_WASTAGE_PCT[savedCategory])) : input.fabrics);
     writeRatios(input.sizeRatios);
+    rememberCadStyle(input.styleNumber, { sizeRatio: input.sizeRatios });
     setManualAdjustments(input.manualAdjustments ?? []);
     setPiecePlan(input.piecePlan ?? {assignments:{},extras:[]});
     setUseSewFormerAdapter(!!input.useSewFormerResearchAdapter);
@@ -1591,9 +1593,12 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                     type="number"
                     min="0"
                     value={sizeRatios[sz] ?? 0}
-                    onChange={(e) =>
-                      setSizeRatios((prev) => ({ ...prev, [sz]: Math.max(0, parseInt(e.target.value, 10) || 0) }))
-                    }
+                    onChange={(e) => {
+                      const next = { ...sizeRatios, [sz]: Math.max(0, parseInt(e.target.value, 10) || 0) };
+                      setSizeRatios(next);
+                      // Costing, quotations and orders read the ratio typed here straight away.
+                      if (styleNumber.trim()) rememberCadStyle(styleNumber, { sizeRatio: next });
+                    }}
                     className="w-full rounded border border-slate-300 bg-white py-1 text-center font-mono font-bold text-teal-800"
                   />
                 </div>

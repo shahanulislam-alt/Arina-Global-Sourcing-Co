@@ -1,5 +1,6 @@
 import type { RunUniversalPipelineInput } from './universalPipelineService';
 import type { UniversalCadPipelineResult } from './universalCadTypes';
+import { listCadStyles, rememberCadStyle } from '../cadStyleIndex';
 
 export const MAX_CAD_SNAPSHOT_BYTES = 22_000_000;
 /**
@@ -71,6 +72,10 @@ export function matchingCadRevision(existing: StyleCadSnapshot | null, expected:
 const localKey = (style: string) => 'ags-local-' + cadSnapshotStorageKey('demo', style);
 const endpoint = (style: string) => '/api/cad-style-project?style=' + encodeURIComponent(cadStyleKey(style));
 
+const index = (s: StyleCadSnapshot) => rememberCadStyle(s.inputs.styleNumber, {
+  savedAt: s.savedAt, revision: s.engineRevision ?? 1, isEstimate: !!s.report.developmentEstimate, sizeRatio: s.inputs.sizeRatios,
+});
+
 export async function loadCadSnapshot(style: string, cloudBacked: boolean): Promise<StyleCadSnapshot | null> {
   if (!validCadStyleKey(cadStyleKey(style))) throw new Error('Enter a valid style number (up to 100 characters).');
   let snapshot: unknown;
@@ -84,6 +89,8 @@ export async function loadCadSnapshot(style: string, cloudBacked: boolean): Prom
   }
   if (snapshot === null) return null;
   if (!isStyleCadSnapshot(snapshot, style)) throw new Error('Saved report could not be validated. Keep your original inputs and contact support.');
+  // Reading a project already known here must not undo a size ratio typed since it was saved.
+  if (listCadStyles()[cadStyleKey(style)]?.savedAt !== snapshot.savedAt) index(snapshot);
   return snapshot;
 }
 export async function saveCadSnapshot(snapshot: StyleCadSnapshot, expectedSavedAt: string | null, cloudBacked: boolean): Promise<StyleCadSnapshot> {
@@ -96,11 +103,14 @@ export async function saveCadSnapshot(snapshot: StyleCadSnapshot, expectedSavedA
     const data = await response.json().catch(() => ({}));
     if (response.status === 409) throw new Error('A newer report is already saved for this style. Reload the saved report before replacing it.');
     if (!response.ok || typeof data.savedAt !== 'string') throw new Error(data.error || 'Cloud save failed. Retry saving or download a JSON backup.');
-    return {...snapshot, savedAt:data.savedAt};
+    const saved = {...snapshot, savedAt:data.savedAt as string};
+    index(saved);
+    return saved;
   }
   const existing = await loadCadSnapshot(style, false);
   if (!matchingCadRevision(existing, expectedSavedAt)) throw new Error('Another report already exists. Load the saved report before replacing it.');
   const saved = {...snapshot, savedAt:new Date().toISOString()};
   localStorage.setItem(localKey(style), JSON.stringify(saved));
+  index(saved);
   return saved;
 }

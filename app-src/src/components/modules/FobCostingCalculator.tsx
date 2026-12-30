@@ -3,7 +3,7 @@ import type { ProductCmResult } from '../../services/productSmvCatalogue';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import { calculateCommercialCosting, DEFAULT_COMMERCIAL_COST_PCT, normalizeCommercialCostPct } from '../../services/commercialCosting';
 import React, { useState, useEffect, useRef } from 'react';
-import {readDevelopmentFobHandoff,type DevelopmentFobHandoff} from '../../services/cad/developmentFobBridge';
+import {developmentFobHandoff,readDevelopmentFobHandoff,type DevelopmentFobHandoff} from '../../services/cad/developmentFobBridge';
 import {
   DollarSign,
   Save,
@@ -28,12 +28,15 @@ import { FobCostingSheet, NavigationModule } from '../../types';
 import { storageService } from '../../services/storageService';
 import { CostSheetPanel, ratioOrEmpty, type CostSheetFields } from './CostSheetPanel';
 import { buildCostSheet, costSheetPdf, costSheetWarnings, type CostSheetInput } from '../../services/fobCostSheet';
-import { loadCostSheetDetails, pictureForPdf, type CostSheetDetails } from '../../services/costSheetDetails';
+import { findLibraryStyle, loadCostSheetDetails, pictureForPdf, type CostSheetDetails } from '../../services/costSheetDetails';
 import { formatSizeRatio } from '../../services/sizeRatio';
+import { CAD_ENGINE_REVISION, isOutdatedCadSnapshot, loadCadSnapshot } from '../../services/cad/styleCadSnapshot';
+import { listCadStyles } from '../../services/cadStyleIndex';
 import { DemoBadge } from '../common/DemoBadge';
 import { WastageInput } from '../common/WastageInput';
 import { adjustForWastage } from '../../services/wastagePolicy';
 import {
+  cadResultToRecord,
   getLatestStyleConsumption,
   getStyleConsumptionByStyleNo,
   listStyleConsumptionRecords,
@@ -73,7 +76,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   // Direct Total Making Cost Adjustment Override (inclusive of commercial cost)
   const [customTotalMakingCost, setCustomTotalMakingCost] = useState<number>(0);
   const [isManualMakingOverride, setIsManualMakingOverride] = useState<boolean>(false);
-  const [savedConsumptionList, setSavedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
+  const [savedConsumptionList] = useState<StyleConsumptionRecord[]>(() =>
     listStyleConsumptionRecords()
   );
   const [description,setDescription] = useState('');
@@ -144,53 +147,83 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       ? { gross: rec.grossConsumptionPerPc, pct: (rec.grossConsumptionPerPc / rec.netConsumptionPerPc - 1) * 100, fabricCost: 0, otherCost: rec.otherFabricsCostPerPcUSD ?? 0 } : null);
   };
 
-  // Load latest consumption calculated from Universal AI CAD / Inquiry Consumption by Style No.
+  const applyDraft = (draft: DevelopmentFobHandoff) => {
+    setMatchedConsumption(null);
+    setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
+    setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setOtherFabricsCost(draft.otherFabricsCostPerPcUSD??0);setFabricUnitPrice(Number(((draft.fabricCostPerPcUSD-(draft.otherFabricsCostPerPcUSD??0))/draft.grossYardsPerPc).toFixed(3)));
+    loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD,otherCost:draft.otherFabricsCostPerPcUSD??0}:null);setOrderQty(draft.orderQuantity||0);
+    if (normalizeStyleKey(draft.styleNumber) !== normalizeStyleKey(costsForStyle.current)) restoreSavedCosts(draft.styleNumber);
+    costsForStyle.current=draft.styleNumber;
+  };
+
+  const [styleNotice, setStyleNotice] = useState('');
+  const [openingStyle, setOpeningStyle] = useState(false);
+  const openRequest = useRef(0);
+
+  /** The buyer's order and the Style Library are the master for quantity, buyer and description. */
+  const applyMasterData = (style: string) => {
+    const library = findLibraryStyle(style);
+    const order = storageService.getOrders().filter((o) => normalizeStyleKey(o.styleNumber) === normalizeStyleKey(style) && !o.isDemo).sort((x, y) => y.orderDate.localeCompare(x.orderDate))[0];
+    if (order && order.totalOrderQuantity > 0) setOrderQty(order.totalOrderQuantity);
+    const buyer = order?.buyerName || library?.buyerName;
+    if (buyer) setBuyerName(buyer);
+    if (library?.styleName) setDescription(library.styleName);
+    return library;
+  };
+
+  /** Opens a style from CAD Studio, saved consumption or the Style Library, whichever holds it. */
+  const openStyle = async (style: string) => {
+    if (!style.trim()) return;
+    const request = ++openRequest.current;
+    setOpeningStyle(true);
+    setStyleNotice('');
+    // Clear the previous style now, not after loading, so nothing typed meanwhile is lost.
+    if (normalizeStyleKey(style) !== normalizeStyleKey(costsForStyle.current)) {
+      const library = findLibraryStyle(style);
+      setDevelopmentDraft(null);setMatchedConsumption(null);loadWastage(null);setOtherFabricsCost(0);
+      setStyleNumber(style.trim());setCadConsumptionPerPc(0);setFabricUnitPrice(0);setOrderQty(0);
+      setFabric(library?.fabricType || '');setBuyerName(library?.buyerName || '');setDescription(library?.styleName || '');
+      restoreSavedCosts(style);costsForStyle.current = style;
+      applyMasterData(style);
+    }
+    try {
+      let problem = '';
+      const snapshot = await loadCadSnapshot(style, cloudBacked).catch((e) => { problem = e instanceof Error ? e.message : 'The CAD report could not be read.'; return null; });
+      if (request !== openRequest.current) return;
+      const record = snapshot ? null : getStyleConsumptionByStyleNo(style);
+      if (snapshot?.report.developmentEstimate) applyDraft(developmentFobHandoff(snapshot.report));
+      else if (snapshot || record) {
+        setDevelopmentDraft(null);
+        applyConsumptionRecord(snapshot ? cadResultToRecord(snapshot.report, undefined, snapshot.engineRevision ?? 1) : record!);
+      }
+      if (snapshot || record) applyMasterData(style);
+      const old = snapshot ? isOutdatedCadSnapshot(snapshot) : !!record && record.department !== 'sweater' && (record.engineRevision ?? 1) < CAD_ENGINE_REVISION;
+      setStyleNotice(old ? 'This fabric consumption is from an old calculation. Recalculate it in CAD Studio before quoting.'
+        : problem ? problem : !snapshot && !record ? 'No fabric consumption is saved for this style. Calculate it in CAD Studio, or enter it here.' : '');
+    } catch (e) {
+      if (request === openRequest.current) setStyleNotice(e instanceof Error ? e.message : 'This style could not be opened.');
+    } finally {
+      if (request === openRequest.current) setOpeningStyle(false);
+    }
+  };
+
+  // Start with the style handed over by CAD Studio, otherwise the style last worked on in any module.
   useEffect(() => {
     if(hydratedRef.current)return;
     hydratedRef.current=true;
     const draft=readDevelopmentFobHandoff();
-    if(draft){
-      setDevelopmentDraft(draft);setStyleNumber(draft.styleNumber);setBuyerName(draft.buyerName);setDescription(draft.description);setFabric(draft.fabric);
-      setCadUnit('yards');setCadConsumptionPerPc(draft.grossYardsPerPc);setOtherFabricsCost(draft.otherFabricsCostPerPcUSD??0);setFabricUnitPrice(Number(((draft.fabricCostPerPcUSD-(draft.otherFabricsCostPerPcUSD??0))/draft.grossYardsPerPc).toFixed(3)));
-      loadWastage(typeof draft.wastagePct==='number'?{gross:draft.grossYardsPerPc,pct:draft.wastagePct,fabricCost:draft.fabricCostPerPcUSD,otherCost:draft.otherFabricsCostPerPcUSD??0}:null);setOrderQty(draft.orderQuantity||0);
-      restoreSavedCosts(draft.styleNumber);costsForStyle.current=draft.styleNumber;
-      return;
-    }
-    setSavedConsumptionList(listStyleConsumptionRecords());
-    try {
-      const stored =
-        typeof window !== 'undefined' ? localStorage.getItem('arina_active_cad_consumption') : null;
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const byStyle = parsed.styleNumber
-          ? getStyleConsumptionByStyleNo(parsed.styleNumber)
-          : null;
-        if (byStyle) {
-          applyConsumptionRecord(byStyle);
-          return;
-        }
-        if (parsed.styleNumber) setStyleNumber(parsed.styleNumber);
-        setBuyerName(parsed.buyerName || '');
-        setDescription(parsed.styleName || parsed.productCategory || '');
-        setFabric(parsed.fabricType || '');
-        if (parsed.cadUnit === 'kg' || parsed.cadUnit === 'yards') setCadUnit(parsed.cadUnit);
-        if (parsed.cadConsumptionPerPc && parsed.cadConsumptionPerPc > 0) {
-          setCadConsumptionPerPc(parsed.cadConsumptionPerPc);
-        }
-        if (parsed.fabricUnitPriceUSD && parsed.fabricUnitPriceUSD > 0) {
-          setFabricUnitPrice(parsed.fabricUnitPriceUSD);
-        }
-        if (parsed.orderQty && parsed.orderQty > 0) {
-          setOrderQty(parsed.orderQty);
-        }
-      } else {
-        const latest = getLatestStyleConsumption();
-        if (latest) applyConsumptionRecord(latest);
-      }
-    } catch {
-      // silent fallback
-    }
+    if(draft){ applyDraft(draft); applyMasterData(draft.styleNumber); return; }
+    const active = storageService.getActiveCadStyle() || getLatestStyleConsumption()?.styleNumber;
+    if (active) void openStyle(active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const styleOptions = [...new Map([
+    ...savedConsumptionList.map((r) => r.styleNumber),
+    ...Object.values(listCadStyles()).filter((c) => c.savedAt).map((c) => c.styleNumber),
+    ...storageService.getStyles().filter((x) => !x.isDemo).map((x) => x.styleNumber),
+    ...(styleNumber.trim() ? [styleNumber.trim()] : []),
+  ].map((n) => [normalizeStyleKey(n), n] as const)).values()].sort();
 
   const [sheetFields, setSheetFields] = useState<CostSheetFields>({ season: '', ratioText: '' });
   const [sheetDetails, setSheetDetails] = useState<CostSheetDetails | null>(null);
@@ -207,8 +240,11 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     const timer = setTimeout(async () => {
       try {
         const details = await loadCostSheetDetails(styleNumber, cloudBacked);
-        const imageDataUrl = await pictureForPdf(details.imageUrl).catch(() => undefined);
+        let imageDataUrl = await pictureForPdf(details.imageUrl).catch(() => undefined);
+        // A slow connection can drop one image request; try once more before giving up.
+        if (!imageDataUrl && details.imageUrl) imageDataUrl = await pictureForPdf(details.imageUrl).catch(() => undefined);
         if (!active) return;
+        if (details.imageUrl && !imageDataUrl) setSheetError('The Style Library picture could not be loaded. Reload the page, or add it here.');
         const savedRatio = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(styleNumber))?.sizeRatio;
         setSheetDetails(details);
         setSheetFields({ imageDataUrl, season: details.season, ratioText: formatSizeRatio(Object.keys(details.sizeRatio).length ? details.sizeRatio : savedRatio ?? {}) });
@@ -222,19 +258,9 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   }, [styleNumber, cloudBacked]);
 
   const handleStyleNumberChange = (nextStyleNo: string) => {
-    if(developmentDraft)return;
-    if (nextStyleNo !== styleNumber) {
-      setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
-      setIsManualMakingOverride(false);
-    }
+    openRequest.current++;
+    setOpeningStyle(false);
     setStyleNumber(nextStyleNo);
-    const match = getStyleConsumptionByStyleNo(nextStyleNo);
-    if (match) {
-      applyConsumptionRecord(match);
-    } else {
-      setMatchedConsumption(null);loadWastage(null);setOtherFabricsCost(0);
-      setDescription(''); setFabric(''); setBuyerName('');
-    }
   };
 
   // Factory Margin & Calculation
@@ -500,7 +526,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     const url = URL.createObjectURL(file);
     const picture = await pictureForPdf(url);
     URL.revokeObjectURL(url);
-    if (picture) setSheetFields((prev) => ({ ...prev, imageDataUrl: picture }));
+    if (picture) setSheetFields((prev) => ({ ...prev, imageDataUrl: picture, pictureChanged: true }));
     else setSheetError('This picture could not be read. Use a JPG or PNG file.');
   };
   const handleDownloadCostSheet = (audience: 'internal' | 'buyer') => {
@@ -662,6 +688,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         sheet={costSheet}
         warnings={costSheetWarnings(costSheet)}
         orderNumber={sheetDetails?.orderSizes?.orderNumber}
+        imageSource={sheetFields.pictureChanged ? 'added here' : sheetFields.imageDataUrl ? sheetDetails?.imageSource : ''}
+        ratioSource={sheetFields.ratioChanged ? 'typed here' : sheetFields.ratioText ? sheetDetails?.ratioSource || 'saved cost sheet' : ''}
         busy={sheetBusy}
         blocked={!styleNumber.trim() ? 'Open or enter a style first.' : calculatedFabricCostPerPc <= 0 ? 'Enter the fabric consumption and price first.' : staleSmv ? 'Recalculate CM for this style first.' : ''}
         error={sheetError}
@@ -698,35 +726,30 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
                   <input
                     type="text"
                     value={styleNumber}
-                    readOnly={!!developmentDraft}
                     onChange={(e) => handleStyleNumberChange(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                    onBlur={(e) => { if (e.target.value.trim() && normalizeStyleKey(e.target.value) !== normalizeStyleKey(costsForStyle.current)) void openStyle(e.target.value); }}
                     placeholder="Type or select Style No."
                     className="w-full rounded-md border border-emerald-300 bg-white px-3 py-1.5 font-mono font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-800 mb-1">
-                    Select Saved Consumption by Style No.
+                    Open a style
                   </label>
                   <select
-                    value={matchedConsumption?.styleNumber || ''}
-                    disabled={!!developmentDraft}
-                    onChange={(e) => {
-                      if (e.target.value) handleStyleNumberChange(e.target.value);
-                    }}
+                    value={styleOptions.find((n) => normalizeStyleKey(n) === normalizeStyleKey(styleNumber)) ?? ''}
+                    disabled={openingStyle}
+                    onChange={(e) => void openStyle(e.target.value)}
                     className="w-full rounded-md border border-emerald-300 bg-white px-3 py-1.5 font-bold text-slate-900 focus:border-teal-600 focus:outline-none"
                   >
-                    <option value="">-- Load from CAD / Consumption ({savedConsumptionList.length}) --</option>
-                    {savedConsumptionList.map((rec) => (
-                      <option key={rec.styleNumber} value={rec.styleNumber}>
-                        {rec.styleNumber} ({rec.department.toUpperCase()}) — {rec.grossConsumptionPerPc}{' '}
-                        {rec.cadUnit}/pc
-                      </option>
-                    ))}
+                    <option value="">{openingStyle ? 'Opening…' : 'Select a style'}</option>
+                    {styleOptions.map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </div>
               </div>
 
+              {styleNotice && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 font-semibold text-amber-900">{styleNotice}</p>}
               {matchedConsumption && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900 pt-0.5">
                   <span className="inline-flex items-center gap-1.5 font-semibold">

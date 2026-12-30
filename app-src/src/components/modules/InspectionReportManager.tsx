@@ -20,94 +20,13 @@ import {
 import { QualityInspectionItem } from '../../types';
 import { DemoBadge } from '../common/DemoBadge';
 import { aqlPlan, inspectionResult } from '../../services/aqlSampling';
+import { SAMPLE_INSPECTIONS } from '../../data/sampleOperations';
 import { loadRows } from '../../services/sampleRecords';
 import { OrderPicker } from '../common/OrderPicker';
 
-const INITIAL_INSPECTIONS: QualityInspectionItem[] = [
-  {
-    id: 'insp-01',
-    poNumber: 'PO-89201',
-    styleNumber: 'NX-9921',
-    buyerName: 'Next Sourcing UK',
-    inspectionType: 'Final Buyer Audit',
-    standard: 'AQL 1.5',
-    lotSizePcs: 12000,
-    sampleSizePcs: 315,
-    criticalDefects: 0,
-    majorDefects: 7,
-    minorDefects: 12,
-    maxAllowedMajor: 10,
-    result: 'PASSED',
-    inspectorName: 'Engr. M. Rahman (Senior Buyer QA)',
-    inspectionAgency: 'Intertek Bangladesh / Next QA Division',
-    date: '2026-11-08',
-    certificateNumber: 'AR-QA-2026-89201-F',
-    remarks: 'Measurements within 0.5cm tolerance. Shading and handfeel approved against signed swatch. Clean needle detector pass.',
-  },
-  {
-    id: 'insp-02',
-    poNumber: 'PO-74120',
-    styleNumber: 'HM-5542',
-    buyerName: 'H&M Hennes & Mauritz',
-    inspectionType: 'In-Line Sewing DHU',
-    standard: 'AQL 2.5',
-    lotSizePcs: 25000,
-    sampleSizePcs: 500,
-    criticalDefects: 0,
-    majorDefects: 14,
-    minorDefects: 28,
-    maxAllowedMajor: 21,
-    result: 'PASSED',
-    inspectorName: 'Sultana Parveen (Factory QA Head)',
-    inspectionAgency: 'Arina Internal Quality Audit',
-    date: '2026-11-05',
-    certificateNumber: 'AR-INLINE-HM-74120',
-    remarks: 'DHU standing at 2.8% on Line 04. Minor puckering at placket fixed after iron pressure adjustment.',
-  },
-  {
-    id: 'insp-03',
-    poNumber: 'PO-65489',
-    styleNumber: 'ZR-3310',
-    buyerName: 'Zara / Inditex',
-    inspectionType: 'Fabric 4-Point System',
-    standard: 'ASTM D5430',
-    lotSizePcs: 13600,
-    sampleSizePcs: 1360,
-    criticalDefects: 0,
-    majorDefects: 18,
-    minorDefects: 25,
-    maxAllowedMajor: 28,
-    result: 'PASSED',
-    inspectorName: 'Anisur Zaman (Textile Technologist)',
-    inspectionAgency: 'Bureau Veritas (BV) Dhaka',
-    date: '2026-11-02',
-    certificateNumber: 'BV-FAB-2026-65489',
-    remarks: 'Points per 100 sq yds = 18.2 points (Benchmark limit 28 pts). Color rub test wet 4-5 dry 5. Zero bow and skew.',
-  },
-  {
-    id: 'insp-04',
-    poNumber: 'PO-55102',
-    styleNumber: 'TG-1044',
-    buyerName: 'Target Corporation USA',
-    inspectionType: 'Pre-Final AQL',
-    standard: 'AQL 2.5',
-    lotSizePcs: 18000,
-    sampleSizePcs: 315,
-    criticalDefects: 0,
-    majorDefects: 16,
-    minorDefects: 22,
-    maxAllowedMajor: 14,
-    result: 'RE-INSPECTION',
-    inspectorName: 'Tariqul Islam (Lead Auditor)',
-    inspectionAgency: 'Target Certified Merchandising Team',
-    date: '2026-10-28',
-    certificateNumber: 'TG-PRE-2026-55102',
-    remarks: 'Thread tails exceeding 0.5cm found on pocket hem bar-tack. 100% repacking and re-trimming ordered for carton audit.',
-  },
-];
 
 export const InspectionReportManager: React.FC = () => {
-  const [inspections, setInspections] = useState<QualityInspectionItem[]>(() => loadRows('arina_quality_inspections', INITIAL_INSPECTIONS));
+  const [inspections, setInspections] = useState<QualityInspectionItem[]>(() => loadRows('arina_quality_inspections', SAMPLE_INSPECTIONS));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [resultFilter, setResultFilter] = useState('All');

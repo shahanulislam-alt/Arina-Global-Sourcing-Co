@@ -6,6 +6,11 @@ export const WORKSPACE_OPERATIONS = [
     "description": "Merchandising overview and workflow navigation."
   },
   {
+    "id": "erp",
+    "title": "ERP control center",
+    "description": "Follow every style from library to shipment, with missing steps and late alerts."
+  },
+  {
     "id": "buyers",
     "title": "Buyer management",
     "description": "Organize buyer accounts and sourcing requirements."

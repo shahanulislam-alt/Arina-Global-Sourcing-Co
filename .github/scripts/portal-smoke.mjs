@@ -13,6 +13,8 @@ for (let n = 0; n < 40; n++) {
 const browser = await chromium.launch({ headless: true });
 const errors = [];
 let authenticated = false;
+let workspaceRecords = {}, workspaceUpdatedAt = '', rejectWorkspaceSave = false;
+const styleAssets = new Map();
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // All API calls are intercepted. No production network, secrets, or company data are used.
@@ -24,7 +26,20 @@ try {
     if (p === '/api/product-albums' && method === 'GET') return send({ albums: {}, updatedAt: '' });
     if (p === '/api/auth/session') return authenticated ? send({ email:'admin@example.test', role:'Administrator' }) : send({ error:'Unauthorized' },403);
     if (!authenticated) return send({ error:'Unauthorized' },403);
-    if (p === '/api/workspace-state') return send(method==='GET' ? {records:{},updatedAt:''} : {ok:true,updatedAt:new Date().toISOString(),keyCount:0});
+    if (p === '/api/workspace-state') {
+      if (method==='GET') return send({records:workspaceRecords,updatedAt:workspaceUpdatedAt});
+      if (rejectWorkspaceSave) return send({error:'Test: cloud unavailable'},503);
+      const incoming=route.request().postDataJSON().records;
+      for(const [key,value] of Object.entries(incoming)) { if(value===null) delete workspaceRecords[key]; else workspaceRecords[key]=value; }
+      workspaceUpdatedAt=new Date().toISOString();
+      return send({ok:true,updatedAt:workspaceUpdatedAt,keyCount:Object.keys(workspaceRecords).length});
+    }
+    if (p.startsWith('/api/style-assets/')) {
+      if (method==='PUT') { styleAssets.set(p,route.request().postDataJSON().dataUrl); return send({ok:true},201); }
+      const data=styleAssets.get(p);
+      if (!data) return send({error:'Not found'},404);
+      return route.fulfill({status:200,contentType:data.split(';')[0].slice(5),body:Buffer.from(data.split(',')[1],'base64')});
+    }
     if (p === '/api/providers/status') return send({activeProvider:'none',gemini:{configured:false,connected:false,model:'test'},openai:{configured:false,connected:false,model:'test'},cloudflare:{configured:false},gamma:{configured:false},pollinations:{available:false},budget:{monthlyBudgetUsd:5,monthlySpentUsd:0,textCallsThisMonth:0,imagesGeneratedThisMonth:0}});
     if (p === '/api/gemini/status') return send({connected:false,model:'test'});
     if (p === '/api/cad/status' || p === '/api/cad-universal/status') return send({connected:true,mode:'browser-deterministic-cad-engine',pythonBackendReachable:false,features:{parametricBlocks:true,polygonMarkerNesting:true,aamaDxfExport:true,multiFabricConsumption:true}});
@@ -130,6 +145,44 @@ try {
     visited.push(label);
     console.log('PASS module mounts: '+label);
   }
+  // A failed local or remote save must leave the form intact; a new browser cache must restore the saved style.
+  const stylesNav = page.locator('aside button').filter({has:page.getByText('Style Library (Style Picture, Style detail, Measurement & FOB Price)',{exact:true})}).first();
+  await stylesNav.click();
+  await main.getByRole('button',{name:'Create New Style',exact:true}).click();
+  await page.getByPlaceholder('e.g. GF-2026-TS10').fill('PERSIST-TEST-001');
+  await page.getByPlaceholder('e.g. Heavyweight Relaxed Crewneck T-shirt').fill('Persistent style test');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jw9sAAAAASUVORK5CYII=','base64');
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles({name:'front.png',mimeType:'image/png',buffer:png});
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).waitFor();
+  // Force local quota failure only for style writes.
+  await page.evaluate(()=>{const original=Storage.prototype.setItem; window.restoreStyleQuota=()=>{Storage.prototype.setItem=original}; Storage.prototype.setItem=function(k,v){if(k==='arina_styles_v2')throw new DOMException('Test quota','QuotaExceededError'); return original.call(this,k,v)};});
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'Browser storage is full'}).waitFor();
+  assert.equal(await page.getByPlaceholder('e.g. GF-2026-TS10').inputValue(),'PERSIST-TEST-001');
+  await page.evaluate(()=>window.restoreStyleQuota());
+  rejectWorkspaceSave=true;
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'NOT confirmed in the cloud'}).waitFor({timeout:15000});
+  assert.equal(await page.getByPlaceholder('e.g. GF-2026-TS10').inputValue(),'PERSIST-TEST-001');
+  rejectWorkspaceSave=false;
+  await page.locator('form').filter({has:page.getByPlaceholder('e.g. GF-2026-TS10')}).getByRole('button',{name:'Create Style',exact:true}).click();
+  await main.getByRole('status').filter({hasText:'Style saved to the platform: PERSIST-TEST-001'}).waitFor({timeout:15000});
+  const savedStyles=JSON.parse(workspaceRecords.arina_styles_v2);
+  const newStyle=savedStyles.find(s=>s.styleNumber==='PERSIST-TEST-001');
+  assert.equal(savedStyles.filter(s=>s.styleNumber==='PERSIST-TEST-001').length,1);
+  assert.ok(newStyle.imageUrl.startsWith('/api/style-assets/'));
+  assert.ok(styleAssets.has(newStyle.imageUrl));
+  assert.ok(!JSON.stringify(newStyle).includes('data:image/'));
+  // Simulate another browser with no local catalogue, then restore it from the mock server.
+  await page.evaluate(()=>localStorage.clear());
+  await page.reload();
+  await main.getByText('PERSIST-TEST-001',{exact:true}).waitFor({timeout:20000});
+  const styleCard=main.locator('div.group').filter({has:page.getByText('PERSIST-TEST-001',{exact:true})});
+  assert.equal(await styleCard.locator('img').getAttribute('src'),newStyle.imageUrl);
+  console.log('PASS create style, safe quota failure, cloud save retry, separate image storage and cloud restore');
+  // Leave the catalog before injecting the next synthetic fixture; remount it to read that fixture.
+  await page.locator('aside button').filter({has:page.getByText('Buyer management',{exact:true})}).first().click();
+  await main.getByRole('button',{name:'Create New Style',exact:true}).waitFor({state:'detached'});
   // Style cards open the current Universal CAD screen with the selected style, not the legacy importer.
   await page.evaluate(()=>localStorage.setItem('arina_styles_v2',JSON.stringify([{
     id:'catalog-handoff-test',styleNumber:'CAD-HANDOFF-TEST',styleName:'Panelled Trouser Test',styleDescription:'Demo style for navigation',category:'Trouser',

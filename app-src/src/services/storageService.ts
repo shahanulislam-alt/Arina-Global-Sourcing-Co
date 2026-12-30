@@ -124,7 +124,7 @@ class StorageService {
     return this.get<GarmentStyle[]>(STORAGE_KEYS.STYLES, DEMO_STYLES);
   }
 
-  public saveStyle(style: GarmentStyle): void {
+  public saveStyle(style: GarmentStyle): boolean {
     const list = this.getStyles();
     const index = list.findIndex((s) => s.id === style.id);
     if (index >= 0) {
@@ -132,7 +132,14 @@ class StorageService {
     } else {
       list.unshift(style);
     }
-    this.set(STORAGE_KEYS.STYLES, list);
+    // Do not swallow quota/write failures or report a successful save.
+    try {
+      localStorage.setItem(STORAGE_KEYS.STYLES, JSON.stringify(list));
+      return true;
+    } catch (err) {
+      console.warn('Style save failed:', err);
+      return false;
+    }
   }
 
   public deleteStyle(styleId: string): void {

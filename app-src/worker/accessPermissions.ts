@@ -19,7 +19,7 @@ const memberRoutes = new Set([
   'POST /api/cad-universal/nest-polygons','POST /api/cad-universal/vision-spec',
 ]);
 export function memberCanUse(method: string, path: string): boolean {
-  return memberRoutes.has(method + ' ' + path) || (['GET','PUT','DELETE'].includes(method) && /^\/api\/presentations\/[a-zA-Z0-9_-]{1,80}$/.test(path));
+  return memberRoutes.has(method + ' ' + path) || (['GET','PUT'].includes(method) && /^\/api\/style-assets\/[a-f0-9-]{36}$/i.test(path)) || (['GET','PUT','DELETE'].includes(method) && /^\/api\/presentations\/[a-zA-Z0-9_-]{1,80}$/.test(path));
 }
 const permittedDataKeys = new Set(['arina_buyers_v2','arina_styles_v2','arina_orders_v2','arina_costings_v2','arina_quotations_v2','arina_documents_v2','arina_uploads_v2','arina_analysis_v2','arina_concepts_v2','arina_virtual_models_v2','arina_market_research_v2','arina_presentation_v2','arina_sweaters_v2','arina_ss28_products_v2','arina_accessories_v2','arina_presentation_library_meta_v1','arina_active_cad_style']);
 export function memberDataKey(key: string) { return permittedDataKeys.has(key); }

@@ -32,13 +32,15 @@ import {
   PurchaseOrder,
 } from '../../types';
 import { storageService } from '../../services/storageService';
+import { workspaceSyncService } from '../../services/workspaceSyncService';
 import { DemoBadge } from '../common/DemoBadge';
 
 interface GarmentStyleManagementProps {
   onNavigate?: (module: NavigationModule, style?: GarmentStyle) => void;
+  cloudBacked?: boolean;
 }
 
-export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ onNavigate }) => {
+export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ onNavigate, cloudBacked = false }) => {
   const [styles, setStyles] = useState<GarmentStyle[]>(() => storageService.getStyles());
   const buyers: Buyer[] = storageService.getBuyers();
 
@@ -51,6 +53,11 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
   const [selectedStyle, setSelectedStyle] = useState<GarmentStyle | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
+  const [saving, setSaving] = useState(false);
+  const [imageLoading, setImageLoading] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
+  const saveLock = React.useRef(false);
 
   // Categories as specified by the brief
   const categories: GarmentCategory[] = [
@@ -108,6 +115,8 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
   });
 
   const handleOpenCreate = () => {
+    setSaveError('');
+    setSaveNotice('');
     setModalMode('create');
     setFormData({
       id: `sty-${Date.now()}`,
@@ -134,12 +143,14 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
 
   const handleOpenEdit = (style: GarmentStyle, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    setSaveError('');
+    setSaveNotice('');
     setModalMode('edit');
     setFormData({
       ...style,
       styleDescription: style.styleDescription || style.styleName || '',
       gsm: style.gsm ?? style.fabricGSM ?? 200,
-      referenceImages: style.referenceImages || (style.imageUrl ? [{ id: 'img-main', url: style.imageUrl, caption: 'Main Reference', isPrimary: true }] : []),
+      referenceImages: style.referenceImages?.length ? style.referenceImages : (style.imageUrl ? [{ id: 'img-main', url: style.imageUrl, caption: 'Main Reference', isPrimary: true }] : []),
       technicalDocuments: style.technicalDocuments || [],
     });
     setIsModalOpen(true);
@@ -159,19 +170,28 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+        setSaveError('Choose a JPG, PNG or WebP image up to 10 MB.');
+        e.target.value = '';
+        return;
+      }
+      setSaveError('');
+      setImageLoading(true);
+      e.target.value = '';
       const reader = new FileReader();
+      reader.onerror = () => { setImageLoading(false); setSaveError('Could not read image. Please select it again.'); };
       reader.onload = () => {
         const url = reader.result as string;
         const newImg: StyleImage = {
-          id: `img-${Date.now()}`,
+          id: crypto.randomUUID(),
           url,
           caption: imageCaptionInput.trim() || file.name,
           isPrimary: (formData.referenceImages?.length || 0) === 0,
           uploadedAt: new Date().toISOString().split('T')[0],
         };
-        const currentImgs = formData.referenceImages || [];
-        setFormData({ ...formData, referenceImages: [...currentImgs, newImg] });
+        setFormData(previous => ({ ...previous, referenceImages: [...(previous.referenceImages || []), { ...newImg, isPrimary: !(previous.referenceImages?.length) }] }));
         setImageCaptionInput('');
+        setImageLoading(false);
       };
       reader.readAsDataURL(file);
     }
@@ -203,14 +223,36 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
     setFormData({ ...formData, technicalDocuments: updated });
   };
 
-  const saveStyleInternal = (shouldOpenInCad: boolean = false) => {
+  const saveStyleInternal = async (shouldOpenInCad: boolean = false) => {
+    if (saveLock.current || imageLoading) return;
+    setSaveError('');
     if (!formData.styleNumber?.trim() || !formData.buyerName?.trim()) {
-      alert('Please fill in Style Number and Buyer Name.');
+      setSaveError('Please fill in Style Number and Buyer Name.');
       return;
     }
 
+    saveLock.current = true;
+    setSaving(true);
+    try {
+    // Keep original image bytes in private cloud storage, not the small browser quota.
+    const references = [...(formData.referenceImages || [])];
+    if (cloudBacked) {
+      for (let i = 0; i < references.length; i++) {
+        const ref = references[i];
+        if (!ref.url.startsWith('data:')) continue;
+        const assetId = crypto.randomUUID();
+        const response = await fetch('/api/style-assets/' + assetId, {
+          method: 'PUT', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ dataUrl: ref.url }), signal: AbortSignal.timeout(30000)
+        });
+        if (!response.ok) throw new Error('Image upload failed. Your form is still open; retry Save when connected.');
+        references[i] = {...ref, url: '/api/style-assets/' + assetId};
+        // Keep completed uploads if the next upload or the style save fails.
+        setFormData(previous => ({...previous, referenceImages: [...references]}));
+      }
+    }
     const matchedBuyer = buyers.find((b) => b.name === formData.buyerName || b.id === formData.buyerId);
-    const primaryImg = formData.referenceImages?.find((img) => img.isPrimary)?.url || formData.referenceImages?.[0]?.url;
+    const primaryImg = references.find((img) => img.isPrimary)?.url || references[0]?.url;
 
     const styleToSave: GarmentStyle = {
       id: formData.id || `sty-${Date.now()}`,
@@ -231,8 +273,8 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
       developmentStatus: formData.developmentStatus || 'Concept',
       targetFOBPrice: Number(formData.targetFOBPrice) || 5.0,
       quotedFOBPrice: formData.quotedFOBPrice ?? (Number(formData.targetFOBPrice) || 5.0) * 1.05,
-      referenceImages: formData.referenceImages || [],
-      imageUrl: primaryImg || formData.imageUrl,
+      referenceImages: references,
+      imageUrl: primaryImg || (formData.referenceImages === undefined ? formData.imageUrl : undefined),
       technicalDocuments: formData.technicalDocuments || [],
       totalOrderQty: formData.totalOrderQty ?? 0,
       leadTimeDays: formData.leadTimeDays ?? 60,
@@ -240,11 +282,21 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
       isDemo: formData.isDemo ?? false,
     };
 
-    storageService.saveStyle(styleToSave);
+    if (!storageService.saveStyle(styleToSave)) {
+      throw new Error('Browser storage is full or unavailable. Your form is still open. Do not clear existing data; contact your administrator or reduce legacy attachments.');
+    }
     storageService.setActiveCadStyle(styleToSave.styleNumber);
-    const updated = storageService.getStyles();
-    setStyles(updated);
+    setStyles(storageService.getStyles());
+    if (cloudBacked && !(await workspaceSyncService.flushPending())) {
+      throw new Error('Style saved on this device, but NOT confirmed in the cloud. Your form remains open. Retry Save when connected.');
+    }
     setIsModalOpen(false);
+    setSaveNotice(cloudBacked ? 'Style saved to the platform: ' + styleToSave.styleNumber : 'Style saved on this device: ' + styleToSave.styleNumber);
+    setSearchQuery('');
+    setSelectedCategory('All');
+    setBuyerFilter('All');
+    setStatusFilter('All');
+    setDataFilter('All');
 
     if (selectedStyle?.id === styleToSave.id) {
       setSelectedStyle(styleToSave);
@@ -253,11 +305,17 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
     if (shouldOpenInCad && onNavigate) {
       onNavigate('universal-cad', styleToSave);
     }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save style. Please retry.');
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    saveStyleInternal(false);
+    void saveStyleInternal(false);
   };
 
   // Orders linked to the selected style
@@ -290,6 +348,7 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
         </button>
       </div>
 
+      {saveNotice && <p role="status" className="rounded border border-teal-200 bg-teal-50 p-3 text-xs font-semibold text-teal-800">{saveNotice}</p>}
       {/* Filter and Search Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs text-xs">
         {/* Search */}
@@ -750,12 +809,13 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
               <h3 className="text-sm font-bold text-slate-900">
                 {modalMode === 'create' ? 'Create New Garment Style' : 'Edit Garment Style'}
               </h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700">
+              <button disabled={saving || imageLoading} onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+              <fieldset disabled={saving || imageLoading} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Buyer Organization *</label>
@@ -979,7 +1039,7 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
               <div className="border border-slate-200 rounded-lg p-3.5 space-y-2 bg-slate-50/50">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-800">Attach Technical Documents</span>
-                  <span className="text-[10px] text-slate-400">PDF, Excel, Tech Pack</span>
+                  <span className="text-[10px] text-slate-400">PDF, Excel, Tech Pack (file name only)</span>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1015,6 +1075,8 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                 )}
               </div>
 
+              </fieldset>
+              {saveError && <p role="alert" className="rounded border border-rose-200 bg-rose-50 p-3 text-rose-800">{saveError}</p>}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
@@ -1026,7 +1088,7 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => saveStyleInternal(true)}
+                    disabled={saving || imageLoading} onClick={() => void saveStyleInternal(true)}
                     className="inline-flex items-center gap-1.5 rounded-md bg-[#0f284e] px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800 transition-colors shadow-xs"
                   >
                     <Scissors className="h-3.5 w-3.5 text-teal-400" />
@@ -1034,9 +1096,10 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
                   </button>
                   <button
                     type="submit"
+                    disabled={saving || imageLoading}
                     className="rounded-md bg-teal-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 transition-colors"
                   >
-                    {modalMode === 'create' ? 'Create Style' : 'Update Style'}
+                    {saving ? 'Saving…' : imageLoading ? 'Reading image…' : modalMode === 'create' ? 'Create Style' : 'Update Style'}
                   </button>
                 </div>
               </div>

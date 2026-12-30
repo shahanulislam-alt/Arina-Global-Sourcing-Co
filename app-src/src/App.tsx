@@ -50,7 +50,7 @@ import { AdminProductAlbumManager } from './components/modules/AdminProductAlbum
 import { storageService } from './services/storageService';
 import { vaultAuthService } from './services/vaultAuthService';
 import { workspaceSyncService, WorkspaceSyncStatus } from './services/workspaceSyncService';
-import { CompanyProfile, VaultUserAccount } from './types';
+import { CompanyProfile, VaultUserAccount, GarmentStyle } from './types';
 import { EmailAuthPortal } from './components/auth/EmailAuthPortal';
 import { ArinaPublicWebsite } from './components/website/ArinaPublicWebsite';
 
@@ -98,8 +98,10 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'website' | 'portal'>(readViewMode);
   const [activeModule, setActiveModuleState] = useState<NavigationModule>(() => readWorkspaceModule(new URLSearchParams(window.location.search).get('module')));
   const [quoteId,setQuoteId] = useState<string>();
+  const [cadCatalogStyle,setCadCatalogStyle] = useState<GarmentStyle>();
   const portalUrl = (mod: NavigationModule) => '/?portal=1&module=' + encodeURIComponent(mod);
   const setActiveModule = (mod: NavigationModule) => {
+    if (mod !== 'universal-cad') setCadCatalogStyle(undefined);
     setActiveModuleState(mod);
     if (readViewMode() === 'portal' && window.location.search !== '?portal=1&module=' + encodeURIComponent(mod)) window.history.pushState(null, '', portalUrl(mod));
   };
@@ -180,7 +182,7 @@ export default function App() {
 
       // 2. Style Library (Style Picture, Style detail, Measurement & FOB Price)
       case 'styles':
-        return <GarmentStyleManagement onNavigate={(mod) => setActiveModule(mod)} />;
+        return <GarmentStyleManagement onNavigate={(mod,style) => { if (mod==='universal-cad' && style) setCadCatalogStyle(style); setActiveModule(mod); }} />;
 
       // 3. Fabrics Library (Composition, Fabrics width, Price & Supplier)
       case 'fabrics-library':
@@ -217,7 +219,7 @@ export default function App() {
 
       // • Universal AI CAD, Pattern, Grading & Marker Studio
       case 'universal-cad':
-        return <UniversalCadStudio onNavigate={(mod) => setActiveModule(mod)} />;
+        return <UniversalCadStudio key={cadCatalogStyle?.id || 'standalone'} catalogStyle={cadCatalogStyle} onNavigate={(mod) => setActiveModule(mod)} />;
 
       // • Consumption (Knit/Woven/Sweater dept)
       case 'inquiry-consumption':

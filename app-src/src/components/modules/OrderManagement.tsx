@@ -168,6 +168,12 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
     return matchesStatus && matchesBuyer && matchesData && matchesSearch;
   });
 
+  /** FOB from the saved cost sheet of a style, when there is one. */
+  const costedFob = (styleNumber?: string) => {
+    const sheet = storageService.getCostings().find((c) => c.styleNumber.trim().toUpperCase() === (styleNumber ?? '').trim().toUpperCase());
+    return sheet && sheet.calculatedFOBPerPc > 0 ? Number(sheet.calculatedFOBPerPc.toFixed(2)) : undefined;
+  };
+
   const handleOpenCreate = () => {
     setModalMode('create');
     const b = buyers[0];
@@ -178,29 +184,16 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
       buyerName: b?.name || '',
       styleId: s?.id || '',
       styleNumber: s?.styleNumber || '',
-      orderNumber: `PO-${b?.code?.split('-')[0] || 'ORD'}-${Math.floor(100000 + Math.random() * 900000)}`,
+      orderNumber: '',
       orderDate: new Date().toISOString().split('T')[0],
       deliveryDate: new Date(Date.now() + 60 * 86400000).toISOString().split('T')[0],
       shipmentDate: new Date(Date.now() + 70 * 86400000).toISOString().split('T')[0],
-      totalOrderQuantity: 12000,
-      unitFOBPrice: s?.targetFOBPrice || 5.5,
+      totalOrderQuantity: 0,
+      unitFOBPrice: costedFob(s?.styleNumber) ?? s?.targetFOBPrice ?? 0,
       currency: b?.currency || 'USD',
       status: 'Confirmed',
       sizeRange: defaultSizeRange,
-      colours: [
-        {
-          colourName: 'Dark Navy',
-          hexCode: '#0f172a',
-          colourQuantity: 6000,
-          sizeBreakdown: { XS: 600, S: 1200, M: 1800, L: 1200, XL: 600, XXL: 600 },
-        },
-        {
-          colourName: 'Heather Grey',
-          hexCode: '#94a3b8',
-          colourQuantity: 6000,
-          sizeBreakdown: { XS: 600, S: 1200, M: 1800, L: 1200, XL: 600, XXL: 600 },
-        },
-      ],
+      colours: [{ colourName: 'Colour 1', colourQuantity: 0, sizeBreakdown: Object.fromEntries(defaultSizeRange.map((z) => [z, 0])) }],
       remarks: '',
       isDemo: false,
     });
@@ -299,6 +292,11 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
       alert(
         'Quantity validation failed: Total order quantity must equal the sum of colour quantities, and each colour quantity must equal the sum of its sizes. Click "Auto-Reconcile Quantities" or adjust values.'
       );
+      return;
+    }
+
+    if (!(formData.totalOrderQuantity > 0)) {
+      alert('Enter the order quantity by colour and size.');
       return;
     }
 
@@ -788,7 +786,7 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
                         ...formData,
                         styleNumber: e.target.value,
                         styleId: selS?.id || formData.styleId,
-                        unitFOBPrice: selS?.targetFOBPrice || formData.unitFOBPrice,
+                        unitFOBPrice: costedFob(selS?.styleNumber) ?? (selS?.targetFOBPrice || formData.unitFOBPrice),
                       });
                     }}
                     className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-slate-900 font-mono focus:border-teal-600 focus:outline-none"

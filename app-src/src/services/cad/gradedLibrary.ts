@@ -100,6 +100,8 @@ export function gradedLibrary(originals:Block[]){
  skirt.defaultPomsCm=skirt.defaultPomsCm.filter(p=>['hipHalfMm','waistHalfMm'].includes(p.param));
  skirt.defaultPomsCm.push({code:'SK-L',description:'Skirt length',param:'skirtLengthMm',baseValueCm:75,gradeStepCm:1,tolCm:1},{code:'SK-W',description:'Waistband height',param:'waistbandHeightMm',baseValueCm:4,gradeStepCm:0,tolCm:.2});
  skirt.criticalMeasurements=['hipHalfMm','waistHalfMm','skirtLengthMm'];
+ // The pattern has no lining piece, so a default lining would be listed without ever being costed.
+ skirt.defaultFabrics=skirt.defaultFabrics.filter(f=>f.role!=='Lining');
  skirt.components=[panel('SK','Quarter skirt panels',4,'Skirt'),panel('WB','Waistband',2,'Waistband')];
  add('jean_short','Denim Shorts','Denim','denim_5pocket',{inseamMm:[21,0],legOpeningHalfMm:26,kneeHalfMm:27});
  add('relaxed_jeans','Relaxed Jeans','Denim','denim_5pocket',{thighHalfMm:34,kneeHalfMm:26,legOpeningHalfMm:23});

@@ -70,6 +70,7 @@ export interface StyleConsumptionRecord {
   engineRevision?: number;
   measurementSource?: 'buyer' | 'standard';
   isEstimate?: boolean;
+  sizeRatios?: Record<string, number>;
   sweaterPanels?: { frontBodyGrams: number; backBodyGrams: number; sleevesPairGrams: number; neckRibGrams: number; cuffAndBottomRibGrams: number };
 }
 
@@ -358,6 +359,7 @@ export function cadResultToRecord(
     engineRevision,
     measurementSource: /_Standard_Spec\.xlsx$/i.test(result.measurementExtraction.sourceFileName) ? 'standard' : 'buyer',
     isEstimate: !!result.developmentEstimate,
+    sizeRatios: result.sizeRatios,
   };
 
   return normalizeConsumptionRecord(record);

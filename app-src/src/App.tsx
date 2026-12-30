@@ -241,7 +241,7 @@ export default function App() {
 
       // • Costing (Knit/Woven/Sweater)
       case 'fob-costing':
-        return <FobCostingCalculator onNavigate={(mod,id) => {setQuoteId(id); setActiveModule(mod);}} />;
+        return <FobCostingCalculator cloudBacked={runtime === 'worker'} onNavigate={(mod,id) => {setQuoteId(id); setActiveModule(mod);}} />;
 
       // • FOB Price offering
       case 'quotation-generator':
@@ -262,7 +262,7 @@ export default function App() {
 
       // • Bulk fabric requirement
       case 'bulk-fabric-requirement':
-        return <BulkFabricRequirement />;
+        return <BulkFabricRequirement cloudBacked={runtime === 'worker'} />;
 
       // • Production Plan & T&A
       case 'production-plan':

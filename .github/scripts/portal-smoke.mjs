@@ -82,6 +82,8 @@ try {
     },prior,{timeout:15000});
     assert.ok((await main.innerText()).trim().length>20, label+' did not render');
     if(label==='Costing (Knit/Woven/Sweater)'){
+ // A fresh costing has no sample style, so CM needs a style number first.
+ await main.getByPlaceholder('Type or select Style No.').fill('SMOKE-COSTING');
  const panel=main.getByRole('region',{name:'Quick CM costing'});
  const product=panel.getByLabel('Select product',{exact:true});
  await product.waitFor({state:'visible'});

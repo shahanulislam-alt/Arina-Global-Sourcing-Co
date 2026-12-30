@@ -1,5 +1,6 @@
 import {PieceEditor,PieceReport} from './PieceFabric';
-import { WastagePanel } from '../common/WastagePanel';
+import { ConsumptionSteps } from './ConsumptionSteps';
+import { applyReportWastage } from '../../services/cad/reportWastage';
 import { STANDARD_WASTAGE_PCT, totalFabricWastagePct, wastageCategoryForTemplate, withFabricWastage, type WastageCategory } from '../../services/wastagePolicy';
 import { getPanelledTrouserPlan } from '../../services/cad/fashionPatternPlan';
 import { barrelDevelopmentTemplate } from '../../services/cad/barrelDevelopment';
@@ -208,7 +209,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const [rawPipelineResult, setPipelineResult] = useState<UniversalCadPipelineResult | null>(null);
   const [resultStale, setResultStale] = useState(false);
   // Preserve the old geometry preview only while editing manual pattern adjustments. Never export/sync it.
-  const pipelineResult = resultStale && activeTab !== 'patterns' ? null : rawPipelineResult;
+  const calculatedResult = resultStale && activeTab !== 'patterns' ? null : rawPipelineResult;
+  // Wastage typed in the report. Applies only to the report it was entered on, until saved.
+  const [wastageDraft, setWastageDraft] = useState<{ generatedAt: string; category: WastageCategory; pct: number } | null>(null);
+  const activeWastageDraft = calculatedResult && wastageDraft?.generatedAt === calculatedResult.generatedAt ? wastageDraft : null;
+  const pipelineResult = useMemo(
+    () => calculatedResult && activeWastageDraft ? applyReportWastage(calculatedResult, activeWastageDraft.pct) : calculatedResult,
+    [calculatedResult, activeWastageDraft]
+  );
   const [savedSnapshot, setSavedSnapshot] = useState<StyleCadSnapshot | null>(null);
   const [pendingSnapshot, setPendingSnapshot] = useState<StyleCadSnapshot | null>(null);
   const [snapshotBusy, setSnapshotBusy] = useState(true);
@@ -339,9 +347,29 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const isDevelopment = !!fashionPlan && developmentMode;
   const wastageCategory = wastageOverride ?? wastageCategoryForTemplate(activeTemplate);
   const fabricWastageRates = [...new Set(fabrics.map(totalFabricWastagePct))];
-  const handleWastageChange = (category: WastageCategory, pct: number) => {
-    setWastageOverride(category);
-    setFabrics(prev => prev.map(f => withFabricWastage(f, pct)));
+  const reportWastageRates = pipelineResult ? [...new Set(pipelineResult.fabrics.map(totalFabricWastagePct))] : [];
+  const handleReportWastageChange = (category: WastageCategory, pct: number) => {
+    if (calculatedResult) setWastageDraft({ generatedAt: calculatedResult.generatedAt, category, pct });
+  };
+  /** Saves the wastage entered in the report. Returns the saved report, or null when saving failed. */
+  const saveReportWastage = async (): Promise<UniversalCadPipelineResult | null> => {
+    const source = pendingSnapshot ?? savedForStyle;
+    if (!pipelineResult || !activeWastageDraft || !source || savedReportOutdated) return null;
+    const report = { ...pipelineResult, generatedAt: new Date().toISOString() };
+    setSnapshotBusy(true);
+    try {
+      const snapshot = makeCadSnapshot({ ...source.inputs, fabrics: report.fabrics, wastageCategory: activeWastageDraft.category }, report);
+      writeFabrics(report.fabrics);
+      setWastageOverride(activeWastageDraft.category);
+      setPipelineResult(report);
+      setWastageDraft(null);
+      return await persistGeneratedSnapshot(snapshot) ? report : null;
+    } catch (error) {
+      setSnapshotError(error instanceof Error ? error.message : 'Could not save the wastage.');
+      return null;
+    } finally {
+      setSnapshotBusy(false);
+    }
   };
   const pieceTemplate = fashionPlan ? barrelDevelopmentTemplate(activeTemplate) : activeTemplate;
   const generateLabel = savedReportOutdated ? 'RECALCULATE CONSUMPTION' : savedReportCurrent ? 'VIEW SAVED CONSUMPTION REPORT' : fashionPlan ? (developmentMode ? 'GENERATE DEVELOPMENT MARKER & COSTING' : 'CHECK PRODUCTION REQUIREMENTS') : 'GENERATE CAD, MARKER & CONSUMPTION';
@@ -645,7 +673,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         setDxfAuditResult(null);
         setActivePatternSizeView(result.measurementExtraction.baseSize);
         setSelectedPieceCode(result.gradedPatternsBySize[result.measurementExtraction.baseSize]?.[0]?.code||'');
-        setActiveTab('markers');
+        setActiveTab('report');
         await persistGeneratedSnapshot(makeCadSnapshot(input, result));
         return;
       }
@@ -723,22 +751,24 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
     e.target.value = '';
   };
 
-  const handleSyncToCosting = () => {
+  const handleSyncToCosting = async () => {
     if (!pipelineResult || resultStale) return;
     if (savedReportOutdated) {setNotice('This saved consumption is out of date. Recalculate it before syncing to FOB costing.');return;}
     if (!savedReportCurrent || !completeCadReport(pipelineResult)) {setNotice('Save the completed report for this style before syncing to FOB costing.');return;}
-    if(pipelineResult.developmentEstimate){
-      try{ sessionStorage.setItem(DEVELOPMENT_FOB_KEY,JSON.stringify(developmentFobHandoff(pipelineResult))); onNavigate?.('fob-costing'); }
+    const report = activeWastageDraft ? await saveReportWastage() : pipelineResult;
+    if (!report) return;
+    if(report.developmentEstimate){
+      try{ sessionStorage.setItem(DEVELOPMENT_FOB_KEY,JSON.stringify(developmentFobHandoff(report))); onNavigate?.('fob-costing'); }
       catch(e){setNotice(e instanceof Error?e.message:'Could not open development costing.');}
       return;
     }
-    if (getPanelledTrouserPlan(pipelineResult.measurementExtraction)) {setNotice('Fashion panels require a completed development marker.');return;}
-    if(pipelineResult.markersByFabric.some(m=>!m.quantityVerifiedExact||!m.overlapVerifiedZero||m.unplacedPieces.length)){
+    if (getPanelledTrouserPlan(report.measurementExtraction)) {setNotice('Fashion panels require a completed development marker.');return;}
+    if(report.markersByFabric.some(m=>!m.quantityVerifiedExact||!m.overlapVerifiedZero||m.unplacedPieces.length)){
       setNotice('Correct the incomplete marker before syncing.');return;
     }
-    saveStyleConsumptionFromCadResult(pipelineResult);
+    saveStyleConsumptionFromCadResult(report);
     setNotice(
-      `Synced ${pipelineResult.styleMeta.styleNumber}: ${pipelineResult.totals.grossKgPerPc} kg/pc (${pipelineResult.totals.grossYardsPerDzn} yds/dzn) to FOB Costing.`
+      `Synced ${report.styleMeta.styleNumber}: ${report.totals.grossKgPerPc} kg/pc (${report.totals.grossYardsPerDzn} yds/dzn) to FOB Costing.`
     );
     onNavigate?.('fob-costing');
   };
@@ -1543,8 +1573,6 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       {/* TAB 3: MULTI-FABRIC & SIZE RATIOS */}
       {activeTab === 'fabrics' && (
         <div className="space-y-5 text-xs">
-          <WastagePanel category={wastageCategory} pct={fabricWastageRates.length === 1 ? fabricWastageRates[0] : null} onChange={handleWastageChange}
-            note={fabricWastageRates.length > 1 ? `Fabrics currently use different rates (${fabricWastageRates.join('%, ')}%). Choose a category or enter one rate for all.` : 'Added once on top of the marker consumption, for every fabric in this style.'} />
           {fashionPlan && <div className="rounded border border-amber-200 bg-amber-50 p-3 font-semibold text-amber-900">Barrel development: assign each shaped cut piece below. Patch pockets default to shell; choose pocketing or add actual extra parts if your sample requires them.</div>}
           <PieceEditor template={pieceTemplate} fabrics={fabrics} plan={piecePlan}
             change={next=>{invalidatePlan();setPiecePlan(next);}} />
@@ -2635,37 +2663,33 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
                 </div>
               </div>
 
-              {/* KPI Totals Banner */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] text-slate-500 uppercase block">Net Kg / Pcs</span>
-                  <strong className="text-base font-mono text-slate-900">{pipelineResult.totals.netKgPerPc} kg</strong>
-                  <span className="text-[10px] text-slate-500 block">{pipelineResult.totals.netKgPerDzn} kg/dzn</span>
-                </div>
+              <ConsumptionSteps
+                report={pipelineResult}
+                category={activeWastageDraft?.category ?? wastageCategory}
+                pct={reportWastageRates.length === 1 ? reportWastageRates[0] : null}
+                outdated={savedReportOutdated}
+                unsaved={!!activeWastageDraft}
+                onChange={handleReportWastageChange}
+                onSave={() => void saveReportWastage()}
+                onRecalculate={() => void handleRunPipeline()}
+              />
+
+              {/* Fabric cost at the final consumption */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
-                  <span className="text-[10px] text-teal-800 uppercase font-bold block">Gross Kg / Dzn</span>
+                  <span className="text-xs text-teal-800 font-bold block">Final weight / dozen</span>
                   <strong className="text-base font-mono text-teal-900">{pipelineResult.totals.grossKgPerDzn} kg</strong>
-                  <span className="text-[10px] text-teal-700 block">{pipelineResult.totals.grossKgPerPc} kg/pc</span>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] text-slate-500 uppercase block">Metres / Pcs</span>
-                  <strong className="text-base font-mono text-slate-900">{pipelineResult.totals.grossMetresPerPc} m</strong>
-                  <span className="text-[10px] text-slate-500 block">{pipelineResult.totals.grossMetresPerDzn} m/dzn</span>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <span className="text-[10px] text-slate-500 uppercase block">Yards / Pcs</span>
-                  <strong className="text-base font-mono text-slate-900">{pipelineResult.totals.grossYardsPerPc} yds</strong>
-                  <span className="text-[10px] text-slate-500 block">{pipelineResult.totals.grossYardsPerDzn} yds/dzn</span>
+                  <span className="text-xs text-teal-700 block">{pipelineResult.totals.grossKgPerPc} kg/pc</span>
                 </div>
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-                  <span className="text-[10px] text-indigo-800 uppercase font-bold block">Fabric Cost / Pc</span>
+                  <span className="text-xs text-indigo-800 font-bold block">Fabric cost / piece</span>
                   <strong className="text-base font-mono text-indigo-900">${pipelineResult.totals.totalFabricCostPerPcUSD}</strong>
-                  <span className="text-[10px] text-indigo-700 block">${pipelineResult.totals.totalFabricCostPerDznUSD}/dzn</span>
+                  <span className="text-xs text-indigo-700 block">${pipelineResult.totals.totalFabricCostPerDznUSD}/dzn</span>
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                  <span className="text-[10px] text-emerald-800 uppercase font-bold block">Total Order Fabric</span>
+                  <span className="text-xs text-emerald-800 font-bold block">Total order fabric</span>
                   <strong className="text-base font-mono text-emerald-900">${pipelineResult.totals.totalOrderCostUSD.toLocaleString()}</strong>
-                  <span className="text-[10px] text-emerald-700 block">
+                  <span className="text-xs text-emerald-700 block">
                     {(pipelineResult.totals.grossKgPerPc * pipelineResult.styleMeta.orderQuantity).toFixed(1)} kg total
                   </span>
                 </div>

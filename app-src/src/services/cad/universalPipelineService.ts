@@ -1,4 +1,5 @@
 import {applyPiecePlan, type PiecePlan} from './piecePlan';
+import { getPanelledTrouserPlan } from './fashionPatternPlan';
 import {
   EngineeringMaturityStatus,
   FabricGroupConsumptionResult,
@@ -100,12 +101,15 @@ export async function executeUniversalCadPipeline(
 
   // Step 5: Validate necessary measurements — STOP affected stages if critical measurements missing
   const missingLabels = missingCritical.map((m) => `${m.label}: ${m.reason}`);
-  if (missingCritical.length > 0 || updatedExtraction.rows.length === 0) {
+  const fashionPlan = getPanelledTrouserPlan(updatedExtraction);
+  const unresolvedMeasurements = missingCritical.length > 0 || updatedExtraction.rows.length === 0;
+  const fashionBlockReason = 'Fashion side-panel pattern identified. The current standard trouser block does not support its shaped panel joins. Review the Fashion Pattern Component Plan in Tab 2 or Tab 4; generic markers and costing are withheld until a dedicated draft is engineered.';
+  if (unresolvedMeasurements || fashionPlan) {
     steps.push({
       step: 5,
       name: 'Validate necessary measurements',
-      status: 'blocked',
-      detail: `Blocked: ${missingCritical.map((m) => m.label).join(', ') || 'No POM rows found.'}`,
+      status: unresolvedMeasurements ? 'blocked' : 'completed',
+      detail: unresolvedMeasurements ? `Blocked: ${missingCritical.map((m) => m.label).join(', ') || 'No POM rows found.'}` : 'Critical base-size measurements verified; fashion-specific geometry pending.',
     });
     for (let s = 6; s <= 12; s++) {
       steps.push({
@@ -124,8 +128,8 @@ export async function executeUniversalCadPipeline(
             : s === 11
             ? 'Calculate consumption'
             : 'Generate downloadable reports',
-        status: 'skipped',
-        detail: 'Halted pending missing critical measurements confirmation.',
+        status: !unresolvedMeasurements && s === 6 ? 'blocked' : 'skipped',
+        detail: unresolvedMeasurements ? 'Halted pending missing critical measurements confirmation.' : fashionBlockReason,
       });
     }
 
@@ -152,7 +156,7 @@ export async function executeUniversalCadPipeline(
         isValid: false,
         canApproveForProduction: false,
         seamIssues: [],
-        geometryIssues: [],
+        geometryIssues: fashionPlan ? [fashionBlockReason] : [],
         missingMeasurements: missingLabels,
         statusRecommendation: 'Draft',
       },
@@ -175,7 +179,7 @@ export async function executeUniversalCadPipeline(
         totalOrderCostUSD: 0,
       },
       pipelineSteps: steps,
-      blockedReason: `Missing critical measurement(s): ${missingCritical.map((m) => m.label).join(', ')}. Confirm or complete the measurement chart before generating CAD patterns and markers.`,
+      blockedReason: unresolvedMeasurements ? `Missing critical measurement(s): ${missingCritical.map((m) => m.label).join(', ')}. Confirm or complete the measurement chart before generating CAD patterns and markers.` : fashionBlockReason,
     };
   }
 

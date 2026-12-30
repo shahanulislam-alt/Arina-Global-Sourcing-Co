@@ -1,4 +1,5 @@
 import {PieceEditor,PieceReport} from './PieceFabric';
+import { getPanelledTrouserPlan } from '../../services/cad/fashionPatternPlan';
 import type {PiecePlan} from '../../services/cad/piecePlan';
 import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
@@ -199,6 +200,16 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const setOrderQuantity:typeof writeQuantity=(update)=>{invalidatePlan();writeQuantity(update);};
   const setFabrics:typeof writeFabrics=(update)=>{ invalidatePlan(); writeFabrics(update); };
   const activeTemplate = useMemo(() => findTemplateById(templateId), [templateId]);
+  const fashionPlan = useMemo(() => getPanelledTrouserPlan(extraction), [extraction]);
+  const fashionPanel = fashionPlan && (
+    <div className="rounded-xl border border-teal-300 bg-white p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-teal-900">Fashion Pattern Component Plan — Panelled / Barrel Leg</h3><span className="text-amber-800 font-semibold">Development review · Base {fashionPlan.baseSize}</span></div>
+      <p className="text-slate-700">Separate shaped leg panels are indicated by the customer measurements. The standard trouser block cannot produce these cut pieces accurately. This is a component plan, not a generated cutting pattern.</p>
+      <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-100"><tr><th className="p-2">Fashion component</th><th className="p-2">Proposed cut quantity</th><th className="p-2">Pattern requirements</th></tr></thead><tbody>{fashionPlan.components.map(c=><tr key={c.name} className="border-b border-slate-100"><td className="p-2 font-semibold">{c.name}</td><td className="p-2">{c.qty}</td><td className="p-2">{c.note}</td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-100"><tr><th className="p-2">POM</th><th className="p-2">Fashion / fit control</th><th className="p-2">Base {fashionPlan.baseSize}</th><th className="p-2">Sizes requiring confirmation</th></tr></thead><tbody>{fashionPlan.controls.map(c=><tr key={c.label} className="border-b border-slate-100"><td className="p-2">{c.code}</td><td className="p-2">{c.label}</td><td className="p-2 font-mono">{c.display}</td><td className="p-2 text-amber-800">{c.pendingSizes.length?c.pendingSizes.join(' / '):'—'}</td></tr>)}</tbody></table></div>
+      <p className="rounded bg-amber-50 p-2 text-amber-900">Confirm the actual sample, panel length and all join curves, elastic construction, and missing grading/placement data. Generic CAD markers and costing are not released for this chart.</p>
+    </div>
+  );
 
   const handleSelectTemplate = (nextId: string) => {
     const tpl = findTemplateById(nextId);
@@ -513,7 +524,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         setSizeRatios(parsed.sizeRatios);
         setPiecePlan(parsed.piecePlan ?? {assignments:{},extras:[]});
         setManualAdjustments([]);
-        if (repaired.changed || repaired.chart.missingCriticalParams.length) {
+        if (repaired.changed || repaired.chart.missingCriticalParams.length || getPanelledTrouserPlan(repaired.chart)) {
           setPipelineResult(null);
           setConstructionConfirmed(false);
           setActiveTab('measurements');
@@ -531,6 +542,9 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
 
   const handleSyncToCosting = () => {
     if (!pipelineResult) return;
+    if (getPanelledTrouserPlan(pipelineResult.measurementExtraction)) {
+      setNotice('Fashion side-panel components require a dedicated draft before syncing consumption to costing.'); return;
+    }
     if(pipelineResult.markersByFabric.some(m=>!m.quantityVerifiedExact||!m.overlapVerifiedZero||m.unplacedPieces.length)){
       setNotice('Correct the incomplete marker before syncing.');return;
     }
@@ -1206,6 +1220,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
             </div>
           )}
 
+          {fashionPanel}
           {/* Full Extracted Table */}
           <div className="overflow-x-auto rounded-lg border border-slate-200 max-h-[460px] overflow-y-auto">
             <table className="w-full text-left text-[11px]">
@@ -1680,6 +1695,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       {/* TAB 4: 2D CAD PATTERNS, GRADING & MANUAL ADJUSTMENT */}
       {activeTab === 'patterns' && (
         <div className="space-y-4 text-xs">
+          {fashionPanel}
           {!pipelineResult || Object.keys(pipelineResult.gradedPatternsBySize).length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center space-y-3">
               <Scissors className="h-8 w-8 text-teal-600 mx-auto" />

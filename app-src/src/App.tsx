@@ -138,6 +138,7 @@ export default function App() {
   const [isGeminiModalOpen, setIsGeminiModalOpen] = useState<boolean>(false);
   const [isApiVaultOpen, setIsApiVaultOpen] = useState<boolean>(false);
   const [keyReset, setKeyReset] = useState<number>(0);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [syncStatus, setSyncStatus] = useState<WorkspaceSyncStatus>({
     state: 'synced',
     lastSyncedAt: null,
@@ -146,15 +147,19 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser || viewMode !== 'portal' || (runtime !== 'worker' && runtime !== 'local')) return;
+    let active = true;
+    setWorkspaceReady(false);
     const stopSync = workspaceSyncService.installAutoSync();
     const unsubscribe = workspaceSyncService.subscribe(setSyncStatus);
     void workspaceSyncService.hydrateFromServer().then(({ hydrated }) => {
+      if (!active) return;
       if (hydrated) {
         setCompanyProfile(storageService.getCompanyProfile());
         setKeyReset((prev) => prev + 1);
       }
+      setWorkspaceReady(true);
     });
-    return () => { unsubscribe(); stopSync(); };
+    return () => { active = false; unsubscribe(); stopSync(); };
   }, [currentUser, runtime, viewMode]);
 
   const handleResetDemo = () => {
@@ -182,7 +187,7 @@ export default function App() {
 
       // 2. Style Library (Style Picture, Style detail, Measurement & FOB Price)
       case 'styles':
-        return <GarmentStyleManagement onNavigate={(mod,style) => { if (mod==='universal-cad' && style) setCadCatalogStyle(style); setActiveModule(mod); }} />;
+        return <GarmentStyleManagement cloudBacked={runtime === 'worker'} onNavigate={(mod,style) => { if (mod==='universal-cad' && style) setCadCatalogStyle(style); setActiveModule(mod); }} />;
 
       // 3. Fabrics Library (Composition, Fabrics width, Price & Supplier)
       case 'fabrics-library':
@@ -428,7 +433,7 @@ export default function App() {
         />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-[1600px] w-full mx-auto min-w-0">
-          {renderModuleContent()}
+          {workspaceReady ? renderModuleContent() : <p role="status" className="p-6 text-sm text-slate-600">Loading saved workspace records…</p>}
         </main>
       </div>
 

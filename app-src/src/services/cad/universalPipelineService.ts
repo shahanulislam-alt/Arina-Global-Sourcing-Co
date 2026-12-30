@@ -1,5 +1,6 @@
 import {applyPiecePlan, type PiecePlan} from './piecePlan';
 import { getPanelledTrouserPlan } from './fashionPatternPlan';
+import { barrelDevelopmentTemplate, generateBarrelDevelopment } from './barrelDevelopment';
 import {
   EngineeringMaturityStatus,
   FabricGroupConsumptionResult,
@@ -27,6 +28,8 @@ import {
 
 export interface RunUniversalPipelineInput {
   piecePlan?: PiecePlan;
+  /** Explicit opt-in to a quotation-only barrel marker. Never production-approved. */
+  developmentMode?: boolean;
   buyerName: string;
   styleNumber: string;
   productDescription: string;
@@ -49,7 +52,11 @@ export async function executeUniversalCadPipeline(
 ): Promise<UniversalCadPipelineResult> {
   // Embed protected catalog image bytes in the generated result for PDF/image exports.
   input = {...input, images: await Promise.all(input.images.map(async image => ({...image, dataUrl: await resolveCatalogImageDataUrl(image.dataUrl)})))};
-  const template: UniversalGarmentTemplate = applyPiecePlan(findTemplateById(input.templateId),input.fabrics,input.piecePlan);
+  const fashionPlan = getPanelledTrouserPlan(input.measurementExtraction);
+  const isDevelopment = !!fashionPlan && input.developmentMode === true;
+  const originalTemplate = findTemplateById(input.templateId);
+  const template: UniversalGarmentTemplate = applyPiecePlan(isDevelopment ? {...barrelDevelopmentTemplate(originalTemplate),department:input.measurementExtraction.department} : originalTemplate,input.fabrics,input.piecePlan);
+  if (isDevelopment && input.fabrics.some(f=>!Number.isFinite(f.gsm)||f.gsm<=0||!Number.isFinite(f.usableWidthInches)||f.usableWidthInches<12||!Number.isFinite(f.priceUSD)||f.priceUSD<0||Object.values(f.processWastagePct).some(n=>!Number.isFinite(n)||n<0))) throw new Error('Check GSM, usable width, price and process wastage for the development fabrics.');
   if(!input.fabrics.length) throw new Error('Add a fabric quality before generating CAD.');
   const steps: UniversalCadPipelineResult['pipelineSteps'] = [];
 
@@ -78,6 +85,12 @@ export async function executeUniversalCadPipeline(
     useSewFormerResearchAdapter: input.useSewFormerResearchAdapter,
     preferRemoteVision: input.preferRemoteVision,
   });
+  if(isDevelopment){
+    visionSpec.garmentTypeName='Panelled / Barrel Leg (Development)';
+    visionSpec.frontBackPanels='Two front, two back and two shaped outer-leg panels; provisional';
+    visionSpec.proposedComponents=template.components.map(c=>({code:c.codeSuffix,name:c.name,blockType:c.blockType,fabricRole:c.fabricRole,cuttingQuantity:c.cuttingQuantity,mirroredRule:c.mirroredRule,confidence:0.6,requiresConfirmation:true,reason:'Development estimate; confirm construction on sample.'}));
+    visionSpec.hiddenOrUncertainFlags.push('Development geometry only. No production approval or cutting export.');
+  }
   steps.push({
     step: 2,
     name: 'Analyse garment design',
@@ -103,10 +116,9 @@ export async function executeUniversalCadPipeline(
 
   // Step 5: Validate necessary measurements — STOP affected stages if critical measurements missing
   const missingLabels = missingCritical.map((m) => `${m.label}: ${m.reason}`);
-  const fashionPlan = getPanelledTrouserPlan(updatedExtraction);
   const unresolvedMeasurements = missingCritical.length > 0 || updatedExtraction.rows.length === 0;
-  const fashionBlockReason = 'Fashion side-panel pattern identified. The current standard trouser block does not support its shaped panel joins. Review the Fashion Pattern Component Plan in Tab 2 or Tab 4; generic markers and costing are withheld until a dedicated draft is engineered.';
-  if (unresolvedMeasurements || fashionPlan) {
+  const fashionBlockReason = 'Production CAD is blocked for this shaped side-panel style. Select Development & FOB Costing for an estimated marker; production requires a sample-verified, seam-trued pattern.';
+  if (!isDevelopment && (unresolvedMeasurements || fashionPlan)) {
     steps.push({
       step: 5,
       name: 'Validate necessary measurements',
@@ -188,20 +200,21 @@ export async function executeUniversalCadPipeline(
   steps.push({
     step: 5,
     name: 'Validate necessary measurements',
-    status: 'completed',
-    detail: `All ${template.criticalMeasurements.length} critical geometry measurements verified in base size ${updatedExtraction.baseSize}.`,
+    status: isDevelopment ? 'warning' : 'completed',
+    detail: isDevelopment ? 'Development-only: required core POMs checked by dedicated engine; missing fashion grades are estimated and listed separately.' : `All ${template.criticalMeasurements.length} critical geometry measurements verified in base size ${updatedExtraction.baseSize}.`,
   });
 
   // Determine initial engineering maturity (SewFormer drafts cannot be Production-Approved)
   const sourceEngine: UniversalPatternPieceMm['sourceEngine'] = input.useSewFormerResearchAdapter
     ? 'SewFormer-Draft'
     : 'Parametric-Math';
-  let maturityStatus: EngineeringMaturityStatus = input.useSewFormerResearchAdapter
+  let maturityStatus: EngineeringMaturityStatus = isDevelopment ? 'Estimated' : input.useSewFormerResearchAdapter
     ? 'Estimated'
     : 'Validated';
 
   // Step 6 & 7: Generate actual CAD geometry (mm) & Generate all graded sizes
-  const gradedOutput = generateAllGradedSizesMm({
+  const development = isDevelopment ? generateBarrelDevelopment({template,extraction:updatedExtraction,fabrics:input.fabrics,sizeRatios:input.sizeRatios}) : undefined;
+  const gradedOutput = development ? {patternsBySize:development.patternsBySize,sizeColumns:Object.keys(development.patternsBySize),gradingRuleProfile:'Buyer widths + expressly estimated missing fashion grades'} : generateAllGradedSizesMm({
     template,
     extraction: updatedExtraction,
     fabrics: input.fabrics,
@@ -218,9 +231,11 @@ export async function executeUniversalCadPipeline(
       throw new Error('For /set pricing assign one collar and two cuffs to the same Collar & Cuff group.');
     }
   }
-  const validationReport = validatePatternGeometryAndSeams(basePieces, missingLabels);
+  const validationReport = development ? {isValid:false,canApproveForProduction:false,seamIssues:[],geometryIssues:['DEVELOPMENT ESTIMATE — sample fit and seam compatibility not validated.'],missingMeasurements:[],statusRecommendation:'Estimated' as const} : validatePatternGeometryAndSeams(basePieces, missingLabels);
 
-  if (!validationReport.canApproveForProduction) {
+  if (development) {
+    maturityStatus='Estimated';
+  } else if (!validationReport.canApproveForProduction) {
     maturityStatus = 'Draft';
   } else if (input.approvedByTechnician && !input.useSewFormerResearchAdapter && template.productionValidated) {
     maturityStatus = 'Production-Approved';
@@ -355,6 +370,7 @@ export async function executeUniversalCadPipeline(
   const activeMarkers = markersByFabric.filter((m) => m.totalPiecesPlaced > 0 || m.unplacedPieces.length > 0);
   const anyUnplaced = activeMarkers.some((m) => m.unplacedPieces.length > 0);
   const anyOverlap = activeMarkers.some((m) => !m.overlapVerifiedZero);
+  if(development && (anyUnplaced || anyOverlap || activeMarkers.some(m=>!m.quantityVerifiedExact) || !activeMarkers.length)) throw new Error('Development marker incomplete. Check usable fabric width, fabric assignments and marker ratio. No consumption estimate was saved.');
 
   steps.push({
     step: 9,
@@ -419,10 +435,11 @@ export async function executeUniversalCadPipeline(
     step: 12,
     name: 'Generate downloadable reports',
     status: 'completed',
-    detail: 'All exports unlocked: AAMA/ASTM DXF, SVG, Full-Scale PDF, Marker PDF, Excel & PDF Consumption Reports, JSON Backup.',
+    detail: development ? 'Development marker and costing reports only; production DXF, SVG and full-scale cutting patterns disabled.' : 'All exports unlocked: AAMA/ASTM DXF, SVG, Full-Scale PDF, Marker PDF, Excel & PDF Consumption Reports, JSON Backup.',
   });
 
   return {
+    developmentEstimate: development?.estimate,
     projectId: `ARINA-CAD-${input.styleNumber || 'STYLE'}`,
     generatedAt: new Date().toISOString(),
     maturityStatus: anyOverlap || anyUnplaced ? 'Draft' : maturityStatus,

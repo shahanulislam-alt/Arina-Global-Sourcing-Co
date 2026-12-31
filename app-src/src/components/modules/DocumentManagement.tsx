@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import { FolderOpen, FileText, Upload, Download, Search, CheckCircle2, AlertCircle, Clock, X } from 'lucide-react';
 import { DocumentItem } from '../../types';
 import { storageService } from '../../services/storageService';
@@ -17,6 +18,8 @@ export const DocumentManagement: React.FC = () => {
     buyerName: 'Target Sourcing Services',
     uploadedBy: 'Nusrat Jahan (Senior Merchandiser)',
   });
+
+  useFormDraft('document-form', isModalOpen, formData, (d) => { setFormData(d); setIsModalOpen(true); });
 
   const docTypes = [
     'All',

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Calendar,
   CheckCircle2,
@@ -69,6 +70,10 @@ export const ProductionPlanManager: React.FC<ProductionPlanManagerProps> = ({
   const [editStatus, setEditStatus] = useState<ProductionMilestone['status']>('In Progress');
   const [editActualDate, setEditActualDate] = useState<string>('');
   const [editRemarks, setEditRemarks] = useState<string>('');
+
+  useFormDraft('milestone-form', isEditModalOpen, { selectedPlanId, selectedMilestone, editStatus, editActualDate, editRemarks },
+    (d) => { setSelectedPlanId(d.selectedPlanId); setSelectedMilestone(d.selectedMilestone); setEditStatus(d.editStatus); setEditActualDate(d.editActualDate); setEditRemarks(d.editRemarks); setIsEditModalOpen(true); },
+    (d) => plans.find((p) => p.id === d.selectedPlanId)?.milestones.find((m) => m.id === d.selectedMilestone?.id));
 
   const handleOpenMilestoneEdit = (m: ProductionMilestone) => {
     setSelectedMilestone(m);

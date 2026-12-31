@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useKeptState } from '../../hooks/useKeptWork';
 import { Boxes, Package, Calculator, Download, CheckCircle2 } from 'lucide-react';
 import { DemoBadge } from '../common/DemoBadge';
 
@@ -9,17 +10,17 @@ interface ColourRow {
 }
 
 export const SizeColourQuantityCalculator: React.FC = () => {
-  const [totalOrderQty, setTotalOrderQty] = useState<number>(30000);
-  const [cuttingBufferPct, setCuttingBufferPct] = useState<number>(3.0); // +3% cutting buffer
-  const [pcsPerCarton, setPcsPerCarton] = useState<number>(24);
+  const [totalOrderQty, setTotalOrderQty] = useKeptState<number>('size-colour.totalOrderQty', 30000);
+  const [cuttingBufferPct, setCuttingBufferPct] = useKeptState<number>('size-colour.cuttingBufferPct', 3.0); // +3% cutting buffer
+  const [pcsPerCarton, setPcsPerCarton] = useKeptState<number>('size-colour.pcsPerCarton', 24);
 
   // Carton dimensions in cm
-  const [cartonL, setCartonL] = useState<number>(60);
-  const [cartonW, setCartonW] = useState<number>(40);
-  const [cartonH, setCartonH] = useState<number>(30);
+  const [cartonL, setCartonL] = useKeptState<number>('size-colour.cartonL', 60);
+  const [cartonW, setCartonW] = useKeptState<number>('size-colour.cartonW', 40);
+  const [cartonH, setCartonH] = useKeptState<number>('size-colour.cartonH', 30);
 
   // Ratio per size
-  const [sizeRatios, setSizeRatios] = useState({
+  const [sizeRatios, setSizeRatios] = useKeptState('size-colour.sizeRatios', {
     xs: 1,
     s: 2,
     m: 3,
@@ -28,7 +29,7 @@ export const SizeColourQuantityCalculator: React.FC = () => {
     xxl: 1,
   });
 
-  const [colours, setColours] = useState<ColourRow[]>([
+  const [colours, setColours] = useKeptState<ColourRow[]>('size-colour.colours', [
     { name: 'Jet Black (Pantone 19-4008)', hex: '#111827', pct: 40 },
     { name: 'Navy Blazer (Pantone 19-4024)', hex: '#0f1c3f', pct: 30 },
     { name: 'Mineral Teal (Pantone 18-4726)', hex: '#0d9488', pct: 20 },

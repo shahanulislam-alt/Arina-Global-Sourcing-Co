@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   FileText,
   Search,
@@ -36,6 +37,8 @@ export const ShippingDocumentsManager: React.FC = () => {
   const [notification, setNotification] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<Partial<ShippingDocumentItem>>({ status: 'Drafting' });
+
+  useFormDraft('shipping-form', isModalOpen, formData, (d) => { setFormData(d); setIsModalOpen(true); });
 
   const saveToStorage = (items: ShippingDocumentItem[]) => {
     setDocs(items);

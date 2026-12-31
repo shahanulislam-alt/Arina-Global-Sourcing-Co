@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useKeptState } from '../../hooks/useKeptWork';
 import { Layers, Sliders, CheckCircle2, RefreshCw, ZoomIn, Eye, ShieldCheck, Ruler } from 'lucide-react';
 import { DemoBadge } from '../common/DemoBadge';
 import {
@@ -10,7 +11,7 @@ import {
 import { pointsToSvgPath } from '../../services/patternDraftingEngine';
 
 export const PatternGrading: React.FC = () => {
-  const [rules, setRules] = useState<GradingRule[]>(DEFAULT_GRADING_RULES);
+  const [rules, setRules] = useKeptState<GradingRule[]>('pattern-grading.rules', DEFAULT_GRADING_RULES);
   const [activeSizeFilter, setActiveSizeFilter] = useState<'All' | GarmentSize>('All');
   const [selectedPieceType, setSelectedPieceType] = useState<'Front Body' | 'Back Body' | 'Sleeve'>('Front Body');
   const [zoomLevel, setZoomLevel] = useState<number>(1.0);
@@ -28,9 +29,8 @@ export const PatternGrading: React.FC = () => {
   const gradedSets = PatternGradingEngine.generateAllGradedSizes(undefined, 'Rev 1.0', true, rules);
 
   const handleRuleChange = (index: number, val: number) => {
-    const updated = [...rules];
-    updated[index].gradePerSizeCm = val;
-    setRules(updated);
+    // Copy the rule: editing it in place also changed the defaults, so Reset did nothing.
+    setRules(rules.map((r, i) => i === index ? { ...r, gradePerSizeCm: val } : r));
   };
 
   const handleResetRules = () => {

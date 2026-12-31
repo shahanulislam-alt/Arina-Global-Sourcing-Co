@@ -1,4 +1,5 @@
 import { STANDARD_WASTAGE_PCT } from '../../services/wastagePolicy';
+import { useKeptState } from '../../hooks/useKeptWork';
 import React, { useState } from 'react';
 import {
   Layers,
@@ -29,19 +30,19 @@ export const SweaterConsumptionEngine: React.FC = () => {
   const [selectedCalcIndex, setSelectedCalcIndex] = useState(0);
 
   // Active form parameters
-  const [styleNumber, setStyleNumber] = useState('GF-2026-SW09');
-  const [sweaterType, setSweaterType] = useState<SweaterType>('Crew Neck Pullover');
-  const [gauge, setGauge] = useState<SweaterGauge>('12GG');
-  const [yarnCount, setYarnCount] = useState('2/28 Nm Acrylic / Combed Cotton (50/50)');
-  const [yarnComposition, setYarnComposition] = useState('50% Acrylic, 50% Combed Cotton');
-  const [walesPerCm, setWalesPerCm] = useState<number>(7.2);
-  const [coursesPerCm, setCoursesPerCm] = useState<number>(9.8);
-  const [yarnPricePerKg, setYarnPricePerKg] = useState<number>(7.2);
-  const [knittingWastage, setKnittingWastage] = useState<number>(Number((STANDARD_WASTAGE_PCT.Knitwear * 0.6).toFixed(2)));
-  const [linkingWastage, setLinkingWastage] = useState<number>(Number((STANDARD_WASTAGE_PCT.Knitwear * 0.4).toFixed(2)));
+  const [styleNumber, setStyleNumber] = useKeptState('sweater-engine.styleNumber', 'GF-2026-SW09');
+  const [sweaterType, setSweaterType] = useKeptState<SweaterType>('sweater-engine.sweaterType', 'Crew Neck Pullover');
+  const [gauge, setGauge] = useKeptState<SweaterGauge>('sweater-engine.gauge', '12GG');
+  const [yarnCount, setYarnCount] = useKeptState('sweater-engine.yarnCount', '2/28 Nm Acrylic / Combed Cotton (50/50)');
+  const [yarnComposition, setYarnComposition] = useKeptState('sweater-engine.yarnComposition', '50% Acrylic, 50% Combed Cotton');
+  const [walesPerCm, setWalesPerCm] = useKeptState<number>('sweater-engine.walesPerCm', 7.2);
+  const [coursesPerCm, setCoursesPerCm] = useKeptState<number>('sweater-engine.coursesPerCm', 9.8);
+  const [yarnPricePerKg, setYarnPricePerKg] = useKeptState<number>('sweater-engine.yarnPricePerKg', 7.2);
+  const [knittingWastage, setKnittingWastage] = useKeptState<number>('sweater-engine.knittingWastage', Number((STANDARD_WASTAGE_PCT.Knitwear * 0.6).toFixed(2)));
+  const [linkingWastage, setLinkingWastage] = useKeptState<number>('sweater-engine.linkingWastage', Number((STANDARD_WASTAGE_PCT.Knitwear * 0.4).toFixed(2)));
 
   // Panels
-  const [panels, setPanels] = useState<SweaterPanelCalculation[]>([
+  const [panels, setPanels] = useKeptState<SweaterPanelCalculation[]>('sweater-engine.panels', [
     { panelName: 'Front Body', lengthCm: 68, widthCm: 56, totalCourses: 666, totalWales: 403, estimatedWeightGrams: 118 },
     { panelName: 'Back Body', lengthCm: 70, widthCm: 56, totalCourses: 686, totalWales: 403, estimatedWeightGrams: 122 },
     { panelName: 'Sleeves (Pair)', lengthCm: 62, widthCm: 42, totalCourses: 608, totalWales: 302, estimatedWeightGrams: 140 },
@@ -50,9 +51,9 @@ export const SweaterConsumptionEngine: React.FC = () => {
     { panelName: 'Cuff Ribs (Pair)', lengthCm: 6, widthCm: 22, totalCourses: 59, totalWales: 158, estimatedWeightGrams: 28 },
   ]);
 
-  const [technicianName, setTechnicianName] = useState('Md. Nazrul Islam (Master Knitting Tech)');
-  const [verificationNotes, setVerificationNotes] = useState('Knitting program calibrated for Shima Seiki SVR122 12GG. Dial linking zero-tension verified.');
-  const [isVerified, setIsVerified] = useState(true);
+  const [technicianName, setTechnicianName] = useKeptState('sweater-engine.technicianName', 'Md. Nazrul Islam (Master Knitting Tech)');
+  const [verificationNotes, setVerificationNotes] = useKeptState('sweater-engine.verificationNotes', 'Knitting program calibrated for Shima Seiki SVR122 12GG. Dial linking zero-tension verified.');
+  const [isVerified, setIsVerified] = useKeptState('sweater-engine.isVerified', true);
 
   // Update a panel dimension
   const handleUpdatePanel = (idx: number, field: 'lengthCm' | 'widthCm', val: number) => {

@@ -11,6 +11,8 @@ import { getSessionSecret } from '../../services/sessionSecrets';
 import { resolveComponentFabric } from '../../services/cad/parametricBlockEngine';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { storageService } from '../../services/storageService';
+import { clearLargeDraft, readLargeDraft, writeLargeDraft } from '../../services/workDrafts';
+import { useKeptState } from '../../hooks/useKeptWork';
 import { cadStyleKey, validCadStyleKey, completeCadReport, makeCadSnapshot, loadCadSnapshot, saveCadSnapshot, isOutdatedCadSnapshot, predatesWastageStandard, type StyleCadSnapshot } from '../../services/cad/styleCadSnapshot';
 import {
   Activity,
@@ -209,7 +211,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   // Preserve the old geometry preview only while editing manual pattern adjustments. Never export/sync it.
   const calculatedResult = resultStale && activeTab !== 'patterns' ? null : rawPipelineResult;
   // Wastage typed in the report. Applies only to the report it was entered on, until saved.
-  const [wastageDraft, setWastageDraft] = useState<{ generatedAt: string; pct: number } | null>(null);
+  const [wastageDraft, setWastageDraft] = useKeptState<{ generatedAt: string; pct: number } | null>('cad-report-wastage', null);
   const activeWastageDraft = calculatedResult && wastageDraft?.generatedAt === calculatedResult.generatedAt ? wastageDraft : null;
   const pipelineResult = useMemo(
     () => calculatedResult && activeWastageDraft ? applyReportWastage(calculatedResult, activeWastageDraft.pct) : calculatedResult,
@@ -241,6 +243,29 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   // A report from an earlier calculation engine stays visible but must be recalculated before reuse.
   const savedReportOutdated = savedReportShown && !!savedForStyle && isOutdatedCadSnapshot(savedForStyle);
   const savedReportCurrent = savedReportShown && !savedReportOutdated;
+  const currentInputs = (): RunUniversalPipelineInput => ({
+    templateId, buyerName, styleNumber, productDescription, season, orderQuantity, images, measurementExtraction: extraction,
+    fabrics, sizeRatios, manualAdjustments, piecePlan, developmentMode, useSewFormerResearchAdapter: useSewFormerAdapter,
+    preferRemoteVision, compareMultipleWidths: compareWidths,
+  });
+  // Edits not calculated yet are kept per style, together with the saved report they started from.
+  const cadDraftKey = (style: string) => 'cad:' + cadStyleKey(style);
+  const draftStyle = useRef('');
+  const inputsBaseline = useRef('');
+  const inputsKey = JSON.stringify({ ...currentInputs(), images: images.map((i) => [i.id, i.angle, i.fileName, i.dataUrl?.length]) });
+  const applyDraftInputs = (input: RunUniversalPipelineInput) => {
+    setTemplateId(input.templateId); setBuyerName(input.buyerName); setStyleNumber(input.styleNumber);
+    setProductDescription(input.productDescription); setSeason(input.season); writeQuantity(input.orderQuantity);
+    setImages(input.images); writeExtraction(input.measurementExtraction); writeFabrics(input.fabrics); writeRatios(input.sizeRatios);
+    setManualAdjustments(input.manualAdjustments ?? []); setPiecePlan(input.piecePlan ?? { assignments: {}, extras: [] });
+    setUseSewFormerAdapter(!!input.useSewFormerResearchAdapter); setPreferRemoteVision(!!input.preferRemoteVision);
+    setCompareWidths(input.compareMultipleWidths ?? true); setDevelopmentMode(input.developmentMode ?? true);
+    setActivePatternSizeView(input.measurementExtraction.baseSize);
+    rememberCadStyle(input.styleNumber, { sizeRatio: input.sizeRatios });
+    invalidatePlan();
+    setActiveTab('measurements');
+    setNotice(`Your unfinished changes for ${input.styleNumber} are back. Generate to update the consumption, or select Load Saved Report to discard them.`);
+  };
   const restoreSavedProject = (saved: StyleCadSnapshot) => {
     const input = saved.inputs;
     const report = saved.report;
@@ -282,6 +307,7 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   const handleLoadSaved = async (number = styleNumber, confirmDiscard = false) => {
     if (confirmDiscard && !savedReportShown && !window.confirm('Reload the saved report? Unsaved input changes will be discarded if a saved report exists.')) return;
     const epoch = ++loadEpoch.current;
+    inputsBaseline.current = '';
     setSnapshotBusy(true);
     setSnapshotError('');
     try {
@@ -293,6 +319,14 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
         if (savedSnapshot && cadStyleKey(savedSnapshot.inputs.styleNumber) === cadStyleKey(number)) setSavedSnapshot(null);
         setNotice(`No saved consumption report for ${number}. Enter or review the style inputs, then generate once to save the report.`);
       }
+      if (confirmDiscard) await clearLargeDraft(cadDraftKey(number));
+      else {
+        const draft = await readLargeDraft<RunUniversalPipelineInput>(cadDraftKey(number));
+        if (epoch !== loadEpoch.current) return;
+        // A report saved since then, here or on another computer, is newer than the draft.
+        if (draft && draft.base === (saved?.savedAt ?? '')) { applyDraftInputs(draft.value); draftStyle.current = number; }
+        else if (draft) void clearLargeDraft(cadDraftKey(number));
+      }
     } catch (error) {
       if (epoch === loadEpoch.current) setSnapshotError(error instanceof Error ? error.message : 'Could not load the saved report.');
     } finally {
@@ -303,6 +337,32 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
   useEffect(() => {
     void handleLoadSaved(styleNumber);
     return () => { loadEpoch.current++; };
+  }, []);
+  // Keep every edit until it is calculated and saved.
+  const flushDraft = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (snapshotBusy) return;
+    if (!inputsBaseline.current) { inputsBaseline.current = inputsKey; return; }
+    if (inputsBaseline.current === inputsKey || isRunning) return;
+    const style = styleNumber.trim(), inputs = currentInputs(), base = savedForStyle?.savedAt ?? '';
+    const write = () => {
+      flushDraft.current = null;
+      if (!style) return;
+      // The style number was edited: move the draft rather than leaving one per typed letter.
+      if (draftStyle.current && cadStyleKey(draftStyle.current) !== cadStyleKey(style)) void clearLargeDraft(cadDraftKey(draftStyle.current));
+      draftStyle.current = style;
+      void writeLargeDraft(cadDraftKey(style), inputs, base);
+    };
+    flushDraft.current = write;
+    const timer = setTimeout(write, 100);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputsKey, snapshotBusy, isRunning, savedReportShown]);
+  useEffect(() => {
+    // Other modules, and the next visit, open the style that was being worked on.
+    const leave = () => { flushDraft.current?.(); if (draftStyle.current) storageService.setActiveCadStyle(draftStyle.current); };
+    window.addEventListener('pagehide', leave);
+    return () => { window.removeEventListener('pagehide', leave); leave(); };
   }, []);
   const handleRefreshInputs = () => {
     invalidatePlan();
@@ -318,6 +378,10 @@ export const UniversalCadStudio: React.FC<UniversalCadStudioProps> = ({ onNaviga
       const saved = await saveCadSnapshot(snapshot, expected, cloudBacked);
       setSavedSnapshot(saved);
       setPendingSnapshot(null);
+      flushDraft.current = null;
+      draftStyle.current = '';
+      inputsBaseline.current = '';
+      void clearLargeDraft(cadDraftKey(saved.inputs.styleNumber));
       storageService.setActiveCadStyle(saved.inputs.styleNumber);
       if (catalogStyle && isCatalogStyle(saved.inputs.styleNumber)) {
         saveCatalogChart(catalogStyle.id,saved.inputs.templateId,saved.inputs.measurementExtraction);

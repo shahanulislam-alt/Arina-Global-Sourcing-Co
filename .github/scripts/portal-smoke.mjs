@@ -84,6 +84,7 @@ try {
     if(label==='Costing (Knit/Woven/Sweater)'){
  // A fresh costing has no sample style, so CM needs a style number first.
  await main.getByPlaceholder('Type or select Style No.').fill('SMOKE-COSTING');
+ await main.getByPlaceholder('Type or select Style No.').press('Tab');
  const panel=main.getByRole('region',{name:'Quick CM costing'});
  const product=panel.getByLabel('Select product',{exact:true});
  await product.waitFor({state:'visible'});
@@ -108,6 +109,17 @@ try {
  await panel.getByLabel('Efficiency (%)',{exact:true}).fill('0');
  assert.equal(await panel.getByTestId('department-total-cm').count(),0);
  console.log('PASS product dropdown, automatic SMV, efficiency, quantity and FOB transfer');
+ }
+ if(label==='FOB Price offering'){
+      // Leaving Costing must never lose the breakdown.
+      await page.locator('aside button').filter({has:page.getByText('Costing (Knit/Woven/Sweater)',{exact:true})}).first().click();
+      const cm=main.getByLabel('CM cost USD per piece',{exact:true});
+      await cm.waitFor();
+      await main.getByPlaceholder('Type or select Style No.').fill('SMOKE-COSTING');
+      await main.getByPlaceholder('Type or select Style No.').press('Tab');
+      await page.waitForFunction(() => Math.abs(Number(document.querySelector('[aria-label="CM cost USD per piece"]')?.value)-1.12)<1e-9,null,{timeout:10000});
+      console.log('PASS costing breakdown is kept after leaving the page');
+      await page.locator('aside button').filter({has:page.getByText(label,{exact:true})}).first().click();
  }
  if(label==='Universal AI CAD Studio'){
       await main.getByRole('button',{name:/3\. Fabrics & Ratios/}).click();

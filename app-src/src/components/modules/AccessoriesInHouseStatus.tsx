@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   PackageCheck,
   Search,
@@ -60,6 +61,8 @@ export const AccessoriesInHouseStatus: React.FC<AccessoriesInHouseStatusProps> =
     inHouseStatus: 'Pending In-House',
     remarks: '',
   });
+
+  useFormDraft('accessory-form', isAddModalOpen, newItem, (d) => { setNewItem(d); setIsAddModalOpen(true); });
 
   // Filtered orders list
   const uniqueOrders = useMemo(() => {

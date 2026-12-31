@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   ShieldCheck,
   Search,
@@ -53,6 +54,8 @@ export const InspectionReportManager: React.FC = () => {
     certificateNumber: '',
     remarks: '',
   });
+
+  useFormDraft('inspection-form', isModalOpen, formData, (d) => { setFormData(d); setIsModalOpen(true); });
 
   const saveToStorage = (items: QualityInspectionItem[]) => {
     setInspections(items);

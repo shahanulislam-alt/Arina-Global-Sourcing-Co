@@ -290,6 +290,10 @@ export interface FabricConsumptionCalculation {
 }
 
 export interface FobCostingSheet {
+  /** Set on every save since costs are kept automatically. */
+  updatedAt?: string;
+  /** Typed values and what they replaced, so the breakdown reopens as it was left. */
+  inputs?: import('../services/costingInputs').CostingInputs;
   id: string;
   quoteRef: string;
   styleNumber: string;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Layers,
   Search,
@@ -204,6 +205,10 @@ export const FabricLibrary: React.FC = () => {
     }
     return true;
   });
+
+  useFormDraft('fabric-form', isModalOpen, { modalMode, formData },
+    (d) => { setModalMode(d.modalMode); setFormData(d.formData); setIsModalOpen(true); },
+    (d) => fabrics.find((f) => f.id === d.formData.id));
 
   const handleOpenCreate = () => {
     setFormData({

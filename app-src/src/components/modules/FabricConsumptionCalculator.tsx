@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useKeptState } from '../../hooks/useKeptWork';
 import { Calculator, ArrowRight, Download, CheckCircle2, RefreshCw, Layers, ShieldCheck, DollarSign } from 'lucide-react';
 import { DemoBadge } from '../common/DemoBadge';
 import { NavigationModule } from '../../types';
@@ -9,20 +10,20 @@ interface FabricConsumptionCalculatorProps {
 }
 
 export const FabricConsumptionCalculator: React.FC<FabricConsumptionCalculatorProps> = ({ onNavigate }) => {
-  const [garmentType, setGarmentType] = useState<'Knit' | 'Woven'>('Knit');
+  const [garmentType, setGarmentType] = useKeptState<'Knit' | 'Woven'>('production-consumption.garmentType', 'Knit');
 
   // Parameters
-  const [markerLengthMeters, setMarkerLengthMeters] = useState<number>(7.45);
-  const [garmentsPerMarker, setGarmentsPerMarker] = useState<number>(12);
-  const [usableWidthInches, setUsableWidthInches] = useState<number>(57.0);
-  const [gsm, setGsm] = useState<number>(240);
-  const [fabricPricePerUnit, setFabricPricePerUnit] = useState<number>(8.5); // USD per kg (knit) or per yard (woven)
-  const [orderQuantity, setOrderQuantity] = useState<number>(24000);
+  const [markerLengthMeters, setMarkerLengthMeters] = useKeptState<number>('production-consumption.markerLengthMeters', 7.45);
+  const [garmentsPerMarker, setGarmentsPerMarker] = useKeptState<number>('production-consumption.garmentsPerMarker', 12);
+  const [usableWidthInches, setUsableWidthInches] = useKeptState<number>('production-consumption.usableWidthInches', 57.0);
+  const [gsm, setGsm] = useKeptState<number>('production-consumption.gsm', 240);
+  const [fabricPricePerUnit, setFabricPricePerUnit] = useKeptState<number>('production-consumption.fabricPricePerUnit', 8.5); // USD per kg (knit) or per yard (woven)
+  const [orderQuantity, setOrderQuantity] = useKeptState<number>('production-consumption.orderQuantity', 24000);
 
   // Documented non-duplicated wastage percentages
-  const [knittingWastagePct, setKnittingWastagePct] = useState<number>(2.5);
-  const [dyeingWastagePct, setDyeingWastagePct] = useState<number>(3.0);
-  const [cuttingWastePct, setCuttingWastePct] = useState<number>(2.5);
+  const [knittingWastagePct, setKnittingWastagePct] = useKeptState<number>('production-consumption.knittingWastagePct', 2.5);
+  const [dyeingWastagePct, setDyeingWastagePct] = useKeptState<number>('production-consumption.dyeingWastagePct', 3.0);
+  const [cuttingWastePct, setCuttingWastePct] = useKeptState<number>('production-consumption.cuttingWastePct', 2.5);
 
   const [transferNotice, setTransferNotice] = useState<string | null>(null);
 

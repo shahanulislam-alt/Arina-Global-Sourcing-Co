@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Layers,
   Search,
@@ -211,6 +212,10 @@ export const YarnLibrary: React.FC = () => {
     setNotification(msg);
     setTimeout(() => setNotification(null), 3500);
   };
+
+  useFormDraft('yarn-form', isModalOpen, { editingYarn, formData },
+    (d) => { setEditingYarn(d.editingYarn); setFormData(d.formData); setIsModalOpen(true); },
+    (d) => yarns.find((y) => y.id === d.editingYarn?.id));
 
   const handleOpenNewModal = () => {
     setEditingYarn(null);

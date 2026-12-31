@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { Settings, Save, CheckCircle2, ShieldCheck, Building2, Server, Globe } from 'lucide-react';
 import { CompanyProfile } from '../../types';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import { storageService } from '../../services/storageService';
 import { DemoBadge } from '../common/DemoBadge';
 
 export const CompanySettings: React.FC = () => {
   const [profile, setProfile] = useState<CompanyProfile>(() => storageService.getCompanyProfile());
   const [isSaved, setIsSaved] = useState(false);
+
+  const unsaved = JSON.stringify(profile) !== JSON.stringify(storageService.getCompanyProfile());
+  useFormDraft('company-settings', unsaved, profile, setProfile, () => storageService.getCompanyProfile());
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

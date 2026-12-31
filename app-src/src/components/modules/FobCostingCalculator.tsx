@@ -3,6 +3,7 @@ import type { ProductCmResult } from '../../services/productSmvCatalogue';
 import { buyerAmounts, quotationFromCosting } from '../../services/quotationFromCosting';
 import { calculateCommercialCosting, DEFAULT_COMMERCIAL_COST_PCT, normalizeCommercialCostPct } from '../../services/commercialCosting';
 import React, { useState, useEffect, useRef } from 'react';
+import { EMPTY_SMV, keptFields, savedMakingCosts, type CostingFields, type CostingInputs, type SmvInputs } from '../../services/costingInputs';
 import {developmentFobHandoff,readDevelopmentFobHandoff,type DevelopmentFobHandoff} from '../../services/cad/developmentFobBridge';
 import {
   DollarSign,
@@ -109,18 +110,26 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     calculateCommercialCosting(calculatedFabricCostPerPc, nonCommercialMakingCost, commercialCostPct,
       isManualMakingOverride ? customTotalMakingCost : undefined);
 
-  /** Brings back the costs saved for this style, so they are not typed again. */
+  const findSaved = (style: string) => storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(style));
+  const [smvInputs, setSmvInputs] = useState<SmvInputs>(EMPTY_SMV);
+
+  /** Brings back the costs entered for this style, so they are not typed again. */
   const restoreSavedCosts = (style: string) => {
-    const saved = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(style));
-    setSewingCost(saved?.sewingCostPerPc ?? 0);
-    setAccessoriesCost(saved?.accessoriesCostPerPc ?? 0);
-    setOtherCost(saved?.otherCostPerPc ?? 0);
-    setPrintEmbroideryCost(saved?.printEmbroideryCostPerPc ?? 0);
-    setWashingCost(saved?.washingCostPerPc ?? 0);
-    setCommercialCostPct(saved?.commercialCostPct ?? DEFAULT_COMMERCIAL_COST_PCT);
-    setUpliftPct(saved?.fobUpliftPct ?? 5);
-    setIsManualMakingOverride(false);
-    setAppliedSmv(null);
+    const sheet = findSaved(style);
+    const saved = savedMakingCosts(sheet, storageService.getQuotations(), (n) => normalizeStyleKey(n) === normalizeStyleKey(style));
+    // Costs entered before any style number belong to the style now being named.
+    if (!saved && !costsForStyle.current) return;
+    setSewingCost(saved?.cm ?? 0);
+    setAccessoriesCost(saved?.accessories ?? 0);
+    setOtherCost(saved?.other ?? 0);
+    setPrintEmbroideryCost(saved?.print ?? 0);
+    setWashingCost(saved?.washing ?? 0);
+    setCommercialCostPct(saved?.commercialPct ?? DEFAULT_COMMERCIAL_COST_PCT);
+    setUpliftPct(saved?.upliftPct ?? 5);
+    setIsManualMakingOverride(saved?.manualTotal != null);
+    setCustomTotalMakingCost(saved?.manualTotal ?? 0);
+    setSmvInputs(sheet?.inputs?.smv ?? EMPTY_SMV);
+    setAppliedSmv(sheet?.inputs?.smvApplied ? { styleNumber: style, result: sheet.inputs.smvApplied } : null);
   };
 
   const applyConsumptionRecord = (rec: StyleConsumptionRecord) => {
@@ -159,6 +168,13 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const [styleNotice, setStyleNotice] = useState('');
   const [openingStyle, setOpeningStyle] = useState(false);
   const openRequest = useRef(0);
+  // Costs are saved as they are typed. `restored` turns true once a style's own figures are on screen.
+  const [restored, setRestored] = useState(false);
+  const [openedCount, setOpenedCount] = useState(0);
+  const typed = useRef(false);
+  const autoFields = useRef<CostingFields | null>(null);
+  const filledByModules = useRef(true);
+  const autoSheet = useRef<{ season: string; ratioText: string }>({ season: '', ratioText: '' });
 
   /** The buyer's order and the Style Library are the master for quantity, buyer and description. */
   const applyMasterData = (style: string) => {
@@ -175,6 +191,8 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const openStyle = async (style: string) => {
     if (!style.trim()) return;
     const request = ++openRequest.current;
+    typed.current = false;
+    setRestored(false);
     setOpeningStyle(true);
     setStyleNotice('');
     // Clear the previous style now, not after loading, so nothing typed meanwhile is lost.
@@ -197,13 +215,14 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         applyConsumptionRecord(snapshot ? cadResultToRecord(snapshot.report, undefined, snapshot.engineRevision ?? 1) : record!);
       }
       if (snapshot || record) applyMasterData(style);
+      filledByModules.current = !!(snapshot || record);
       const old = snapshot ? isOutdatedCadSnapshot(snapshot) : !!record && record.department !== 'sweater' && (record.engineRevision ?? 1) < CAD_ENGINE_REVISION;
       setStyleNotice(old ? 'This fabric consumption is from an old calculation. Recalculate it in CAD Studio before quoting.'
         : problem ? problem : !snapshot && !record ? 'No fabric consumption is saved for this style. Calculate it in CAD Studio, or enter it here.' : '');
     } catch (e) {
       if (request === openRequest.current) setStyleNotice(e instanceof Error ? e.message : 'This style could not be opened.');
     } finally {
-      if (request === openRequest.current) setOpeningStyle(false);
+      if (request === openRequest.current) { setOpeningStyle(false); setOpenedCount((n) => n + 1); }
     }
   };
 
@@ -212,11 +231,36 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if(hydratedRef.current)return;
     hydratedRef.current=true;
     const draft=readDevelopmentFobHandoff();
-    if(draft){ applyDraft(draft); applyMasterData(draft.styleNumber); return; }
+    if(draft){ applyDraft(draft); applyMasterData(draft.styleNumber); setOpenedCount((n) => n + 1); return; }
     const active = storageService.getActiveCadStyle() || getLatestStyleConsumption()?.styleNumber;
     if (active) void openStyle(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The other modules have filled the style in; now put back what was typed here before.
+  const currentFields: CostingFields = { orderQty, buyerName, description, fabric, unit: cadUnit, consumption: cadConsumptionPerPc, wastagePct, fabricPrice: fabricUnitPrice };
+  // Figures as they stand when a style starts opening. Without this, a value typed while it loads would count as automatic.
+  useEffect(() => { if (openingStyle) autoFields.current = currentFields; }, [openingStyle, styleNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!openedCount) return;
+    if (filledByModules.current || !autoFields.current) autoFields.current = currentFields;
+    const saved = findSaved(styleNumber)?.inputs;
+    if (saved) {
+      const { keep, superseded } = keptFields(saved, currentFields);
+      if (keep.orderQty !== undefined) setOrderQty(keep.orderQty);
+      if (keep.buyerName !== undefined) setBuyerName(keep.buyerName);
+      if (keep.description !== undefined) setDescription(keep.description);
+      if (keep.fabric !== undefined) setFabric(keep.fabric);
+      if (keep.fabricPrice !== undefined && !developmentDraft) setFabricUnitPrice(keep.fabricPrice);
+      if (keep.consumption !== undefined) {
+        if (keep.wastagePct != null && wastageBase) handleWastageChange(keep.wastagePct);
+        else if (!developmentDraft) { setCadUnit(keep.unit ?? cadUnit); setCadConsumptionPerPc(keep.consumption); loadWastage(null); }
+      }
+      if (superseded) setStyleNotice((n) => n || 'CAD Studio, the Style Library or the order changed after this costing. The new figures are shown; your making costs are kept.');
+    }
+    setRestored(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedCount]);
 
   const styleOptions = [...new Map([
     ...savedConsumptionList.map((r) => r.styleNumber),
@@ -245,9 +289,17 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
         if (!imageDataUrl && details.imageUrl) imageDataUrl = await pictureForPdf(details.imageUrl).catch(() => undefined);
         if (!active) return;
         if (details.imageUrl && !imageDataUrl) setSheetError('The Style Library picture could not be loaded. Reload the page, or add it here.');
-        const savedRatio = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(styleNumber))?.sizeRatio;
+        const saved = findSaved(styleNumber);
+        const auto = { season: details.season, ratioText: formatSizeRatio(Object.keys(details.sizeRatio).length ? details.sizeRatio : saved?.sizeRatio ?? {}) };
+        autoSheet.current = auto;
+        const kept = saved?.inputs?.sheet;
+        const keepRatio = kept?.ratioText !== undefined && kept.ratioAuto === auto.ratioText;
         setSheetDetails(details);
-        setSheetFields({ imageDataUrl, season: details.season, ratioText: formatSizeRatio(Object.keys(details.sizeRatio).length ? details.sizeRatio : savedRatio ?? {}) });
+        setSheetFields({
+          imageDataUrl: kept?.picture ?? imageDataUrl, pictureChanged: !!kept?.picture,
+          season: kept?.season !== undefined && kept.seasonAuto === auto.season ? kept.season : auto.season,
+          ratioText: keepRatio ? kept.ratioText! : auto.ratioText, ratioChanged: keepRatio,
+        });
       } catch {
         if (active) setSheetError('Picture and size details could not be loaded. You can enter them here.');
       } finally {
@@ -303,7 +355,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   // Quick CAD Preset Ingestion
   const handleSelectCadPreset = (presetKey: string) => {
     if(developmentDraft)return;
-    setAppliedSmv(null);
+    setAppliedSmv(null);setSmvInputs(EMPTY_SMV);
     setIsManualMakingOverride(false);
     setCommercialCostPct(DEFAULT_COMMERCIAL_COST_PCT);
     setMatchedConsumption(null);loadWastage(null);setOtherFabricsCost(0);
@@ -356,11 +408,25 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     setHasSaved(false);
   };
 
-  const handleSaveCostSheet = () => {
-    if (staleSmv || !styleNumber.trim()) return;
-    const previous = storageService.getCostings().find((c) => normalizeStyleKey(c.styleNumber) === normalizeStyleKey(styleNumber));
+  const saveCostSheet = (): boolean => {
+    if (staleSmv || !styleNumber.trim()) return false;
+    const previous = findSaved(styleNumber);
+    const sheetReady = !sheetBusy && !!sheetDetails;
+    const inputs: CostingInputs = {
+      auto: autoFields.current ?? currentFields, values: currentFields,
+      smv: smvInputs, smvApplied: appliedSmv?.result ?? null,
+      manualTotal: isManualMakingOverride ? customTotalMakingCost : null,
+      // While the picture and ratio are still loading, keep the ones saved before.
+      sheet: !sheetReady ? previous?.inputs?.sheet ?? {} : {
+        ...(sheetFields.season !== autoSheet.current.season ? { season: sheetFields.season, seasonAuto: autoSheet.current.season } : {}),
+        ...(sheetFields.ratioText !== autoSheet.current.ratioText ? { ratioText: sheetFields.ratioText, ratioAuto: autoSheet.current.ratioText } : {}),
+        ...(sheetFields.pictureChanged ? { picture: sheetFields.imageDataUrl } : {}),
+      },
+    };
+    const updatedAt = new Date().toISOString();
     const newSheet: FobCostingSheet = {
       id: previous?.id ?? `cost-${Date.now()}`,
+      updatedAt, inputs,
       quoteRef: previous?.quoteRef ?? `CS-${Date.now().toString().slice(-6)}`,
       styleNumber,
       buyerName,
@@ -379,7 +445,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
       calculatedFOBPerDoz: calculatedFOBPerDoz,
       status: 'Draft',
       ...(developmentDraft ? { isEstimate: true } : {}),
-      sizeRatio: ratioOrEmpty(sheetFields.ratioText),
+      sizeRatio: sheetReady ? ratioOrEmpty(sheetFields.ratioText) : previous?.sizeRatio,
       // Enhanced fields
       cadConsumptionPerPc,
       cadConsumptionUnit: cadUnit,
@@ -407,9 +473,31 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     };
 
     storageService.saveCosting(newSheet);
+    const ok = findSaved(styleNumber)?.updatedAt === updatedAt;
+    setSaveState(ok ? 'saved' : 'failed');
+    return ok;
+  };
+  const handleSaveCostSheet = () => {
+    if (!saveCostSheet()) return;
     setHasSaved(true);
     setTimeout(() => setHasSaved(false), 3000);
   };
+
+  // Save every change to this style, so going to the quotation or any other page loses nothing.
+  const [saveState, setSaveState] = useState<'' | 'saved' | 'failed'>('');
+  useEffect(() => { setSaveState(''); }, [styleNumber]);
+  const workKey = JSON.stringify([currentFields, sewingCost, accessoriesCost, otherCost, printEmbroideryCost, washingCost, commercialCostPct, upliftPct,
+    isManualMakingOverride ? customTotalMakingCost : null, smvInputs, appliedSmv?.result.cmPerPiece, sheetFields.season, sheetFields.ratioText, sheetFields.pictureChanged && sheetFields.imageDataUrl?.length, sheetBusy]);
+  useEffect(() => {
+    if (!typed.current || !restored || openingStyle || normalizeStyleKey(styleNumber) !== normalizeStyleKey(costsForStyle.current)) return;
+    // Clicking around an untouched style must not create a cost sheet for it.
+    const untouched = !findSaved(styleNumber) && JSON.stringify(currentFields) === JSON.stringify(autoFields.current) && nonCommercialMakingCost === 0 && !isManualMakingOverride
+      && commercialCostPct === DEFAULT_COMMERCIAL_COST_PCT && upliftPct === 5 && !smvInputs.product && !smvInputs.cpm && !smvInputs.eff
+      && (sheetBusy || (!sheetFields.pictureChanged && sheetFields.season === autoSheet.current.season && sheetFields.ratioText === autoSheet.current.ratioText));
+    if (untouched) return;
+    saveCostSheet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workKey, restored, openingStyle]);
 
   const handleExportCSV = () => {
     if (staleSmv || (developmentDraft && !developmentCostsConfirmed)) return;
@@ -502,6 +590,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
     if(developmentDraft&&!isManualMakingOverride&&sewingCost<=0){setQuoteError('Enter or apply the CM cost before preparing a quotation.');return;}
     if(developmentDraft&&!developmentCostsConfirmed){setQuoteError('Tick the box above the button to confirm you reviewed the costs and fabric assumptions.');return;}
     if (staleSmv) { setQuoteError('Recalculate or enter CM for this style before generating a quotation.'); return; }
+    saveCostSheet();
     try {
       const company = storageService.getCompanyProfile();
       const quote = quotationFromCosting({
@@ -544,7 +633,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
   const unitLabel = displayUnit === 'perDoz' ? '/ doz' : '/ pc';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onChangeCapture={() => { typed.current = true; }} onClickCapture={() => { typed.current = true; }}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
@@ -601,6 +690,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             <span>Export CSV</span>
           </button>
 
+          {saveState && <span role="status" className={`text-xs font-semibold ${saveState === 'saved' ? 'text-teal-800' : 'text-rose-700'}`}>{saveState === 'saved' ? 'Saved automatically' : 'Not saved: browser storage is full'}</span>}
           <button
             onClick={handleSaveCostSheet}
               disabled={staleSmv || !styleNumber.trim()}
@@ -886,7 +976,7 @@ export const FobCostingCalculator: React.FC<FobCostingCalculatorProps> = ({ onNa
             </div>
 
             <div className="space-y-2.5 text-xs">
-              <SmvCmCosting key={styleNumber} styleNumber={styleNumber} orderQty={orderQty} onQuantityChange={setOrderQty}
+              <SmvCmCosting inputs={smvInputs} onInputs={setSmvInputs} styleNumber={styleNumber} orderQty={orderQty} onQuantityChange={setOrderQty}
                 current={staleSmv || isManualMakingOverride ? null : sewingCost}
                 onApply={result => {
                   setSewingCost(result.cmPerPiece);

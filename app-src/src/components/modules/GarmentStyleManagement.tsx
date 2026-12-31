@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Plus,
   Search,
@@ -93,6 +94,10 @@ export const GarmentStyleManagement: React.FC<GarmentStyleManagementProps> = ({ 
     referenceImages: [],
     technicalDocuments: [],
   });
+
+  useFormDraft('style-form', isModalOpen, { modalMode, formData },
+    (d) => { setModalMode(d.modalMode); setFormData(d.formData); setIsModalOpen(true); },
+    (d) => storageService.getStyles().find((x) => x.id === d.formData.id));
 
   const [imageCaptionInput, setImageCaptionInput] = useState('');
   const [docNameInput, setDocNameInput] = useState('');

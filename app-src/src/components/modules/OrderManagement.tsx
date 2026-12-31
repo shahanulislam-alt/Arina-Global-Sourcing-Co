@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Plus,
   Search,
@@ -106,6 +107,10 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
     isDemo: false,
   });
 
+  useFormDraft('order-form', isModalOpen, { modalMode, formData },
+    (d) => { setModalMode(d.modalMode); setFormData(d.formData); setIsModalOpen(true); },
+    (d) => storageService.getOrders().find((o) => o.id === d.formData.id));
+
   const [newColourInput, setNewColourInput] = useState('');
 
   // -------------------------------------------------------------
@@ -171,7 +176,9 @@ export const OrderManagement: React.FC<OrderManagementProps> = ({ onNavigate }) 
   /** FOB from the saved cost sheet of a style, when there is one. */
   const costedFob = (styleNumber?: string) => {
     const sheet = storageService.getCostings().find((c) => c.styleNumber.trim().toUpperCase() === (styleNumber ?? '').trim().toUpperCase());
-    return sheet && sheet.calculatedFOBPerPc > 0 ? Number(sheet.calculatedFOBPerPc.toFixed(2)) : undefined;
+    // Costings are saved while still being typed; a price without making cost is not ready to use.
+    const ready = sheet && (!sheet.updatedAt || sheet.costOfMakingCMPerPc > 0 || sheet.inputs?.manualTotal != null);
+    return ready && sheet.calculatedFOBPerPc > 0 ? Number(sheet.calculatedFOBPerPc.toFixed(2)) : undefined;
   };
 
   const handleOpenCreate = () => {

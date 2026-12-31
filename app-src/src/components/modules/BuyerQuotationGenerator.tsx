@@ -10,7 +10,7 @@ import { loadCostSheetDetails, pictureForPdf } from '../../services/costSheetDet
 import { splitQuantityByRatio, type SizeRatio } from '../../services/sizeRatio';
 import { DEMO_COMPANY } from '../../data/mockData';
 
-export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:boolean}> = ({quoteId, cloudBacked = true}) => {
+export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:boolean; onEditCosting?:(style:string)=>void}> = ({quoteId, cloudBacked = true, onEditCosting}) => {
   const [saved, setQuotation] = useState<BuyerQuotation | undefined>(() => {
     const list = storageService.getQuotations();
     return quoteId ? list.find(q=>q.id===quoteId) : list[0];
@@ -102,6 +102,9 @@ export const BuyerQuotationGenerator: React.FC<{quoteId?:string; cloudBacked?:bo
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {onEditCosting && firstStyle && quotation.id.startsWith('quote-') && (
+            <button type="button" onClick={() => onEditCosting(firstStyle.styleNumber)} className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Back to costing</button>
+          )}
           <button
             onClick={() => downloadSheet('buyer')}
             disabled={!sheet}

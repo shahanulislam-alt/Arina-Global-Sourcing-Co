@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   Plus,
   Search,
@@ -76,6 +77,10 @@ export const BuyerManagement: React.FC<BuyerManagementProps> = ({ onNavigate }) 
     });
     return () => { active = false; };
   }, []);
+
+  useFormDraft('buyer-form', isModalOpen, { modalMode, formData, initialFormData },
+    (d) => { setModalMode(d.modalMode); setFormData(d.formData); setInitialFormData(d.initialFormData); setIsModalOpen(true); },
+    (d) => storageService.getBuyers().find((b) => b.id === d.formData.id));
 
   // Country options list
   const uniqueCountries = Array.from(new Set(buyers.map((b) => b.country).filter(Boolean)));

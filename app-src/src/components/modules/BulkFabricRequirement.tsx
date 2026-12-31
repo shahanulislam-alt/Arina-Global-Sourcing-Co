@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useFormDraft } from '../../hooks/useKeptWork';
 import {
   PackageCheck,
   Search,
@@ -64,6 +65,10 @@ export const BulkFabricRequirement: React.FC<{ cloudBacked?: boolean }> = ({ clo
   };
 
   const calculateTotal = bookingTotal;
+
+  useFormDraft('fabric-booking-form', isModalOpen, { editingBooking, formData },
+    (d) => { setEditingBooking(d.editingBooking); setFormData(d.formData); setIsModalOpen(true); },
+    (d) => bookings.find((b) => b.id === d.editingBooking?.id));
 
   const handleOpenNewModal = () => {
     setEditingBooking(null);

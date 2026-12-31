@@ -29,6 +29,7 @@ import {
   saveStyleConsumptionRecord,
   StyleConsumptionRecord,
 } from '../../services/styleConsumptionRegistry';
+import { clearDraft, readDraft, writeDraft } from '../../services/workDrafts';
 import { storageService } from '../../services/storageService';
 import { STANDARD_WASTAGE_PCT } from '../../services/wastagePolicy';
 
@@ -87,6 +88,18 @@ interface DeptState {
   result: UniversalCadPipelineResult | null;
   /** True when CAD Studio has a saved project for this style. */
   fromCad: boolean;
+  /** The form as it was loaded. Anything different was typed by the user. */
+  loaded?: CadDeptFormState;
+}
+
+// Typed but not yet calculated entries, kept per department and style.
+const draftKey = (dept: string, style: string) => `consumption:${dept}:${normalizeStyleKey(style)}`;
+const LAST_TAB = 'consumption:last-tab';
+/** Marks a form as freshly loaded and puts back what was typed on it, unless its saved figures have changed. */
+function withTypedEntries(dept: 'knit' | 'woven', state: DeptState): DeptState {
+  const draft = readDraft<CadDeptFormState>(draftKey(dept, state.form.styleNumber));
+  const usable = draft && (!state.report || draft.base === JSON.stringify(state.form));
+  return { ...state, loaded: state.form, form: usable ? draft.value : state.form };
 }
 
 function initialDeptState(dept: 'knit' | 'woven'): DeptState {
@@ -121,8 +134,8 @@ export const InquiryConsumptionManager: React.FC<{
   const [notification, setNotification] = useState<string | null>(null);
   const [registryRefreshTick, setRegistryRefreshTick] = useState(0);
 
-  const [knit, setKnit] = useState<DeptState>(() => initialDeptState('knit'));
-  const [woven, setWoven] = useState<DeptState>(() => initialDeptState('woven'));
+  const [knit, setKnit] = useState<DeptState>(() => withTypedEntries('knit', initialDeptState('knit')));
+  const [woven, setWoven] = useState<DeptState>(() => withTypedEntries('woven', initialDeptState('woven')));
   const setDept = (dept: 'knit' | 'woven', next: DeptState) => (dept === 'knit' ? setKnit : setWoven)(next);
 
   const [isCalculatingCad, setIsCalculatingCad] = useState<'knit' | 'woven' | null>(null);
@@ -130,7 +143,26 @@ export const InquiryConsumptionManager: React.FC<{
   const [error, setError] = useState('');
 
   // Never calculate or save sample figures on navigation.
-  const [sweaterData, setSweaterData] = useState(EMPTY_SWEATER);
+  const [sweaterLoaded, setSweaterLoaded] = useState(EMPTY_SWEATER);
+  const [sweaterData, setSweaterData] = useState(() => readDraft<typeof EMPTY_SWEATER>(draftKey('sweater', ''))?.value ?? EMPTY_SWEATER);
+  const loadSweater = (next: typeof EMPTY_SWEATER) => {
+    const draft = readDraft<typeof EMPTY_SWEATER>(draftKey('sweater', next.styleRef));
+    setSweaterLoaded(next);
+    setSweaterData(draft && draft.base === JSON.stringify(next) ? draft.value : next);
+  };
+  const loadDept = (dept: 'knit' | 'woven', next: DeptState) => setDept(dept, withTypedEntries(dept, next));
+
+  // Keep typed entries when the user leaves before calculating or saving.
+  const keepTyped = (dept: 'knit' | 'woven' | 'sweater', style: string, form: object, loaded: object | undefined) => {
+    if (!loaded) return;
+    const base = JSON.stringify(loaded);
+    if (JSON.stringify(form) === base) { clearDraft(draftKey(dept, style)); return; }
+    writeDraft(draftKey(dept, style), form, base);
+    if (dept === activeDept) writeDraft(LAST_TAB, dept);
+  };
+  useEffect(() => keepTyped('knit', knit.loaded?.styleNumber ?? '', knit.form, knit.loaded), [knit]);
+  useEffect(() => keepTyped('woven', woven.loaded?.styleNumber ?? '', woven.form, woven.loaded), [woven]);
+  useEffect(() => keepTyped('sweater', sweaterLoaded.styleRef, sweaterData, sweaterLoaded), [sweaterData, sweaterLoaded]);
 
   const sweaterNetGramsPc =
     sweaterData.frontBodyGrams +
@@ -220,7 +252,7 @@ export const InquiryConsumptionManager: React.FC<{
   };
 
   const sweaterFromRecord = (rec: StyleConsumptionRecord, panels: SweaterPanels, gauge: string, yarnCount: string) =>
-    setSweaterData({
+    loadSweater({
       styleRef: rec.styleNumber,
       buyerName: rec.buyerName,
       gauge,
@@ -249,7 +281,7 @@ export const InquiryConsumptionManager: React.FC<{
           }
         } else {
           const form = recordToFormState(rec, report.styleMeta.templateId);
-          setDept(rec.department, {
+          loadDept(rec.department, {
             form: predatesWastageStandard(snapshot) ? { ...form, wastagePct: standardWastage(rec.department) } : form,
             report: rec, result: report, fromCad: true,
           });
@@ -264,7 +296,7 @@ export const InquiryConsumptionManager: React.FC<{
           const [gauge, ...yarn] = rec.fabricName.split(' · ');
           sweaterFromRecord(rec, rec.sweaterPanels, gauge, yarn.join(' · '));
         } else if (userAction) {
-          setSweaterData((prev) => ({ ...EMPTY_SWEATER, styleRef: style, buyerName: rec?.buyerName ?? prev.buyerName }));
+          loadSweater({ ...EMPTY_SWEATER, styleRef: style, buyerName: rec?.buyerName ?? sweaterData.buyerName });
           showNotification(`No panel weights are saved for ${style}. Enter the actual weights.`);
         }
         return;
@@ -272,10 +304,10 @@ export const InquiryConsumptionManager: React.FC<{
       const current = dept === 'knit' ? knit : woven;
       if (rec && rec.department === dept) {
         const form = recordToFormState(rec, current.form.templateId);
-        setDept(dept, { form: isOldRecord(rec) ? { ...form, wastagePct: standardWastage(dept) } : form, report: rec, result: null, fromCad: false });
+        loadDept(dept, { form: isOldRecord(rec) ? { ...form, wastagePct: standardWastage(dept) } : form, report: rec, result: null, fromCad: false });
       } else if (userAction) {
         const library = styleLibraryOptions.find((st) => normalizeStyleKey(st.styleNumber) === normalizeStyleKey(style));
-        setDept(dept, { form: { ...current.form, styleNumber: style, buyerName: library?.buyerName || current.form.buyerName }, report: null, result: null, fromCad: false });
+        loadDept(dept, { form: { ...current.form, styleNumber: style, buyerName: library?.buyerName || current.form.buyerName }, report: null, result: null, fromCad: false });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load this style.');
@@ -289,8 +321,11 @@ export const InquiryConsumptionManager: React.FC<{
   useEffect(() => {
     if (openedRef.current) return;
     openedRef.current = true;
+    const lastTab = readDraft<'knit' | 'woven' | 'sweater'>(LAST_TAB)?.value;
+    const unfinished = lastTab && (lastTab === 'sweater' ? sweaterData !== EMPTY_SWEATER : (lastTab === 'knit' ? knit : woven).form !== (lastTab === 'knit' ? knit : woven).loaded);
     const active = storageService.getActiveCadStyle() || knit.report?.styleNumber || woven.report?.styleNumber;
-    if (active) void openStyle(knit.report?.styleNumber === active || !woven.report ? 'knit' : 'woven', active, false);
+    if (active) void openStyle(knit.report?.styleNumber === active || !woven.report ? 'knit' : 'woven', active, false).then(() => { if (unfinished && lastTab) setActiveDept(lastTab); });
+    else if (unfinished && lastTab) setActiveDept(lastTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -307,7 +342,11 @@ export const InquiryConsumptionManager: React.FC<{
       // CAD Studio and this screen must hold the same figures for a style.
       if (snapshot) await saveCadSnapshot(makeCadSnapshot(inputs, result), snapshot.savedAt, cloudBacked);
       if (!record.isEstimate) saveStyleConsumptionRecord(record);
-      setDept(dept, { form: recordToFormState(record, form.templateId), report: record, result, fromCad: !!snapshot });
+      // Calculated: the typed entries are now the saved figures.
+      const calculated = recordToFormState(record, form.templateId);
+      clearDraft(draftKey(dept, form.styleNumber));
+      clearDraft(draftKey(dept, (dept === 'knit' ? knit : woven).loaded?.styleNumber ?? ''));
+      setDept(dept, { form: calculated, loaded: calculated, report: record, result, fromCad: !!snapshot });
       setRegistryRefreshTick((t) => t + 1);
       showNotification(`Calculated ${record.styleNumber}: ${record.grossConsumptionPerPc} ${record.cadUnit}/pc including ${record.wastagePct}% wastage.`);
     } catch (e) {
@@ -331,6 +370,8 @@ export const InquiryConsumptionManager: React.FC<{
     if (sweaterProblem) { setError(sweaterProblem); return false; }
     setError('');
     const record = saveStyleConsumptionRecord(buildSweaterRecord());
+    clearDraft(draftKey('sweater', sweaterLoaded.styleRef));
+    setSweaterLoaded(sweaterData);
     setRegistryRefreshTick((t) => t + 1);
     showNotification(`Saved ${record.styleNumber}: ${sweaterLbsPerDoz} Lbs/Doz (${sweaterKgPerPc} kg/pc).`);
     return true;

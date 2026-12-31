@@ -48,6 +48,7 @@ import { MarketingStudio } from './components/modules/MarketingStudio';
 import { UserAccessManager } from './components/modules/UserAccessManager';
 import { AdminProductAlbumManager } from './components/modules/AdminProductAlbumManager';
 
+import { setDraftOwner } from './services/workDrafts';
 import { storageService } from './services/storageService';
 import { vaultAuthService } from './services/vaultAuthService';
 import { workspaceSyncService, WorkspaceSyncStatus } from './services/workspaceSyncService';
@@ -177,6 +178,7 @@ export default function App() {
     }
   };
 
+  setDraftOwner(currentUser?.email);
   const isAdmin = runtime === 'local' || currentUser?.role === 'Administrator';
   const adminModules = ['marketing-studio','user-access','website-presentations','product-albums','settings','key-input'];
   const renderModuleContent = () => {
@@ -253,7 +255,7 @@ export default function App() {
 
       // • FOB Price offering
       case 'quotation-generator':
-        return <BuyerQuotationGenerator key={quoteId} quoteId={quoteId} cloudBacked={runtime === 'worker'} />;
+        return <BuyerQuotationGenerator key={quoteId} quoteId={quoteId} cloudBacked={runtime === 'worker'} onEditCosting={(style) => { storageService.setActiveCadStyle(style); setActiveModule('fob-costing'); }} />;
 
       // 7. Order Detail Section:
       // • Order entry (Size wise & Color qty)
